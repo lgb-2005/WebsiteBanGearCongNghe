@@ -51,7 +51,10 @@ if not DEBUG:
     CSRF_COOKIE_SECURE = True
     SECURE_SSL_REDIRECT = _env_bool('DJANGO_SECURE_SSL_REDIRECT', default=False)
 
-
+CSRF_TRUSTED_ORIGINS = [
+    'https://websitebangearcongnghe-production.up.railway.app',
+    'https://*.railway.app',
+]
 # Application definition
 
 INSTALLED_APPS = [
