@@ -24,3 +24,6 @@ pytest-django==4.12.0
 
 # Optional: rich text editor cho admin san pham
 # django-ckeditor-5
+
+gunicorn
+whitenoise
