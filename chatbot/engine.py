@@ -8,6 +8,7 @@ import traceback
 from django.conf import settings
 
 from chatbot.context import ChatContext
+from chatbot.guardrails import check_input_guardrail, collect_valid_slugs, sanitize_output
 from chatbot.intent.resolver import normalize, resolve_aliases
 from chatbot.models import ChatTurnLog, Conversation, Message
 from chatbot.prompts import build_forced_search_message, build_system_prompt
@@ -262,6 +263,33 @@ class ChatEngine:
         conversation.ensure_title(raw_message)
 
         resolved_aliases = resolve_aliases(raw_message)
+
+        # Tầng 1: Input Guardrail (Rule-based, ~1ms, 0 token)
+        input_guard = check_input_guardrail(raw_message, resolved_aliases, page_context)
+        if input_guard['blocked']:
+            final_text = input_guard['reply']
+            status = ChatTurnLog.STATUS_BLOCKED
+            error_detail = f"guardrail:{input_guard['reason']}:{input_guard['matched_rule']}"
+            Message.objects.create(
+                conversation=conversation,
+                role=Message.ROLE_ASSISTANT,
+                content=final_text,
+                products=None,
+                comparison=None,
+            )
+            conversation.save(update_fields=['updated_at'])
+            total_latency = max(1, int((time.time() - start_time) * 1000))
+            self._persist_turn(
+                conversation, raw_message, resolved_aliases, tool_log_entries,
+                0, model_name, None, None,
+                total_latency, final_text, status, error_detail,
+                purchase_intent=getattr(ctx, 'purchase_intent', None),
+                guardrail_meta=input_guard,
+            )
+            response = self._ok_response(conversation, final_text, None, None, 0, total_latency, tool_log_entries)
+            response['purchase_intent'] = getattr(ctx, 'purchase_intent', {})
+            return response
+
         system_prompt = build_system_prompt(
             resolved_aliases,
             page_context,
@@ -377,6 +405,10 @@ class ChatEngine:
             error_detail = traceback.format_exc()
             final_text = 'Xin lỗi, tôi gặp lỗi không mong muốn. Bạn thử lại sau nhé.'
 
+        # Tầng 3: Output Guardrail (Hậu xử lý: che rò rỉ nội bộ & gỡ link sản phẩm ảo giác)
+        valid_slugs = collect_valid_slugs(products, comparison, page_context, history)
+        final_text, output_guard = sanitize_output(final_text, valid_slugs)
+
         # Persist assistant message
         assistant_message = Message.objects.create(
             conversation=conversation,
@@ -401,6 +433,7 @@ class ChatEngine:
             loop_rounds, model_name, prompt_tokens, completion_tokens,
             total_latency, final_text, status, error_detail,
             purchase_intent=getattr(ctx, 'purchase_intent', None),
+            guardrail_meta=output_guard,
         )
 
         response = self._ok_response(conversation, final_text, products, comparison, loop_rounds, total_latency, tool_log_entries)
@@ -448,21 +481,36 @@ class ChatEngine:
         }
 
     @classmethod
-    def _build_logged_aliases(cls, resolved_aliases, purchase_intent=None):
+    def _build_logged_aliases(cls, resolved_aliases, purchase_intent=None, guardrail_meta=None):
         aliases = dict(resolved_aliases) if isinstance(resolved_aliases, dict) else {}
         snapshot = cls._build_ml_intent_snapshot(purchase_intent)
         if snapshot:
             aliases['_ml_purchase_intent'] = snapshot
+        if isinstance(guardrail_meta, dict) and (
+            guardrail_meta.get('blocked')
+            or guardrail_meta.get('leaks_redacted')
+            or guardrail_meta.get('sanitized_links')
+        ):
+            aliases['_guardrail'] = {
+                key: value
+                for key, value in guardrail_meta.items()
+                if key != 'reply'
+            }
         return aliases
 
     def _persist_turn(self, conversation, raw_message, resolved_aliases, tool_log_entries,
                       loop_rounds, model_name, prompt_tokens, completion_tokens,
-                      latency_ms, final_text, status, error_detail, purchase_intent=None):
+                      latency_ms, final_text, status, error_detail, purchase_intent=None,
+                      guardrail_meta=None):
         try:
             ChatTurnLog.objects.create(
                 conversation=conversation,
                 user_message=raw_message,
-                resolved_aliases=self._build_logged_aliases(resolved_aliases, purchase_intent),
+                resolved_aliases=self._build_logged_aliases(
+                    resolved_aliases,
+                    purchase_intent,
+                    guardrail_meta=guardrail_meta,
+                ),
                 tool_calls=tool_log_entries,
                 loop_rounds=loop_rounds,
                 provider='gemini',

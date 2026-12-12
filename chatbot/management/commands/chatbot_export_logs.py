@@ -32,6 +32,7 @@ def compute_log_metrics(rows):
         return {
             'total_turns': 0,
             'ok_turns': 0,
+            'blocked_turns': 0,
             'p50_latency_ms': 0,
             'p95_latency_ms': 0,
             'avg_latency_ms': 0,
@@ -45,6 +46,7 @@ def compute_log_metrics(rows):
         }
 
     ok_rows = [r for r in rows if r.get('status') == ChatTurnLog.STATUS_OK]
+    blocked_rows = [r for r in rows if r.get('status') == ChatTurnLog.STATUS_BLOCKED]
     target_rows = ok_rows or rows
     latencies = sorted(int(r.get('latency_ms') or 0) for r in target_rows)
     rounds = [int(r.get('loop_rounds') or 0) for r in target_rows]
@@ -54,6 +56,7 @@ def compute_log_metrics(rows):
     return {
         'total_turns': total,
         'ok_turns': len(ok_rows),
+        'blocked_turns': len(blocked_rows),
         'p50_latency_ms': _percentile(latencies, 50),
         'p95_latency_ms': _percentile(latencies, 95),
         'avg_latency_ms': int(round(sum(latencies) / len(latencies))) if latencies else 0,
@@ -107,7 +110,8 @@ class Command(BaseCommand):
         metrics = compute_log_metrics(rows)
         self.stdout.write(self.style.SUCCESS(f'Da xuat {len(rows)} log ra {output_path}'))
         self.stdout.write(
-            f"--- Thong ke Metrics ({metrics['ok_turns']}/{metrics['total_turns']} luot OK) ---\n"
+            f"--- Thong ke Metrics ({metrics['ok_turns']}/{metrics['total_turns']} luot OK, "
+            f"{metrics['blocked_turns']} luot bi chan boi Guardrail) ---\n"
             f"Latency (ms): p50={metrics['p50_latency_ms']}ms | p95={metrics['p95_latency_ms']}ms | "
             f"avg={metrics['avg_latency_ms']}ms | min={metrics['min_latency_ms']}ms | max={metrics['max_latency_ms']}ms\n"
             f"So vong loop trung binh: {metrics['avg_loop_rounds']}\n"

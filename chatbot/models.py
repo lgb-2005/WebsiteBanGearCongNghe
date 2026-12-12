@@ -89,6 +89,7 @@ class Message(BaseModel):
 
 class ChatTurnLog(BaseModel):
     STATUS_OK = 'ok'
+    STATUS_BLOCKED = 'blocked'
     STATUS_RATE_LIMITED = 'rate_limited'
     STATUS_API_ERROR = 'api_error'
     STATUS_TOOL_ERROR = 'tool_error'
@@ -97,6 +98,7 @@ class ChatTurnLog(BaseModel):
 
     STATUS_CHOICES = [
         (STATUS_OK, 'OK'),
+        (STATUS_BLOCKED, 'Bị chặn bởi Guardrail'),
         (STATUS_RATE_LIMITED, 'Vượt rate limit'),
         (STATUS_API_ERROR, 'Lỗi API'),
         (STATUS_TOOL_ERROR, 'Lỗi tool'),

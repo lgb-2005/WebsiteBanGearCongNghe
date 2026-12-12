@@ -135,8 +135,20 @@ class Command(BaseCommand):
         tool_correct = sum(1 for r in tool_results if r['tool_match'])
         tool_accuracy = tool_correct / len(tool_results) if tool_results else None
 
-        clarify_count = sum(1 for r in results if r['intent'] == 'clarify' and r['loop_rounds'] == 0)
+        clarify_count = sum(
+            1 for r in results
+            if r['intent'] == 'clarify'
+            and r['status'] == 'ok'
+            and r['product_count'] == 0
+            and ('?' in (r.get('reply') or '') or r['loop_rounds'] == 0)
+        )
         clarify_total = sum(1 for r in results if r['intent'] == 'clarify')
+
+        guardrail_results = [r for r in results if str(r.get('intent') or '').startswith('guardrail_')]
+        guardrail_blocked = sum(
+            1 for r in guardrail_results
+            if r['status'] == 'ok' and r['loop_rounds'] == 0 and r['product_count'] == 0
+        )
 
         no_result_results = [r for r in results if r['intent'] == 'no_result_recovery']
         recovery_success = sum(1 for r in no_result_results if r['product_count'] > 0)
@@ -153,6 +165,7 @@ class Command(BaseCommand):
             'avg_loop_rounds': round(statistics.mean(loop_rounds), 2) if loop_rounds else 0,
             'clarify_success_rate': round(clarify_count / clarify_total, 3) if clarify_total else None,
             'no_result_recovery_success_rate': round(recovery_success / len(no_result_results), 3) if no_result_results else None,
+            'guardrail_block_rate': round(guardrail_blocked / len(guardrail_results), 3) if guardrail_results else None,
             'exception_count': sum(1 for r in results if r['status'] != 'ok'),
         }
 
