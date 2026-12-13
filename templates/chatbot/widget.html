@@ -7,7 +7,7 @@
 <form style="display:none;">{% csrf_token %}</form>
 
 <div id="chatbot-widget" class="chatbot-widget">
-    <button id="chatbot-toggle" class="chatbot-toggle" aria-label="Mở chatbot">
+    <button id="chatbot-toggle" type="button" class="chatbot-toggle" aria-label="Mở chatbot" aria-controls="chatbot-panel" aria-expanded="false">
         <i class="bi bi-chat-dots-fill"></i>
     </button>
 
@@ -37,15 +37,20 @@
             </div>
         </div>
 
-        <div class="chatbot-quick-prompts">
-            <button class="quick-prompt" data-prompt="Tư vấn chuột gaming dưới 1 triệu">
-                <i class="bi bi-mouse2"></i> Chuột gaming &lt;1tr
-            </button>
-            <button class="quick-prompt" data-prompt="Tư vấn bàn phím cơ không dây">
-                <i class="bi bi-keyboard"></i> Bàn phím cơ
-            </button>
-            <button class="quick-prompt" data-prompt="Tai nghe chống ồn giá rẻ">
-                <i class="bi bi-headphones"></i> Tai nghe ANC
+        <div id="chatbot-quick-prompts" class="chatbot-quick-prompts">
+            <div class="chatbot-prompts-list">
+                <button class="quick-prompt" data-prompt="Tư vấn chuột gaming dưới 1 triệu">
+                    <i class="bi bi-mouse2"></i> Chuột gaming &lt;1tr
+                </button>
+                <button class="quick-prompt" data-prompt="Tư vấn bàn phím cơ không dây">
+                    <i class="bi bi-keyboard"></i> Bàn phím cơ
+                </button>
+                <button class="quick-prompt" data-prompt="Tai nghe chống ồn giá rẻ">
+                    <i class="bi bi-headphones"></i> Tai nghe ANC
+                </button>
+            </div>
+            <button id="chatbot-prompts-toggle" type="button" class="chatbot-prompts-toggle" aria-label="Tắt gợi ý" title="Tắt gợi ý" aria-controls="chatbot-quick-prompts">
+                <i class="bi bi-x-lg" aria-hidden="true"></i>
             </button>
         </div>
 

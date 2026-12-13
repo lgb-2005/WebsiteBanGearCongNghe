@@ -9,6 +9,8 @@
     const CLOSE = document.getElementById('chatbot-close');
     const RESET = document.getElementById('chatbot-reset');
     const FULLSCREEN = document.getElementById('chatbot-fullscreen');
+    const PROMPTS_TOGGLE = document.getElementById('chatbot-prompts-toggle');
+    const QUICK_PROMPTS = document.getElementById('chatbot-quick-prompts');
     const MESSAGES = document.getElementById('chatbot-messages');
     const FORM = document.getElementById('chatbot-form');
     const INPUT = document.getElementById('chatbot-input');
@@ -377,7 +379,10 @@
 
     function openPanel() {
         PANEL.classList.remove('d-none');
+        TOGGLE.classList.add('d-none');
+        TOGGLE.setAttribute('aria-expanded', 'true');
         isOpen = true;
+        INPUT.focus();
         if (!conversationId) {
             createConversation();
         } else if (!historyLoaded) {
@@ -387,8 +392,11 @@
 
     function closePanel() {
         PANEL.classList.add('d-none');
+        TOGGLE.classList.remove('d-none');
+        TOGGLE.setAttribute('aria-expanded', 'false');
         exitFullscreen();
         isOpen = false;
+        TOGGLE.focus();
     }
 
     function toggleFullscreen() {
@@ -418,6 +426,12 @@
         if (isOpen) closePanel(); else openPanel();
     });
     CLOSE.addEventListener('click', closePanel);
+    if (PROMPTS_TOGGLE && QUICK_PROMPTS) {
+        PROMPTS_TOGGLE.addEventListener('click', () => {
+            QUICK_PROMPTS.classList.add('d-none');
+            INPUT.focus();
+        });
+    }
     if (RESET) {
         RESET.addEventListener('click', resetConversation);
     }
