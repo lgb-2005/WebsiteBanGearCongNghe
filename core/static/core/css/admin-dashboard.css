@@ -1908,12 +1908,133 @@ textarea.admin-form-control {
     color: #047857;
 }
 
+/* Interactive KPI Filter Cards */
+.admin-ml-kpi-card {
+    text-decoration: none;
+    color: inherit;
+    position: relative;
+    transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+
+.admin-ml-kpi-card.is-clickable {
+    cursor: pointer;
+}
+
+.admin-ml-kpi-card.is-clickable:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 18px rgba(15, 23, 42, 0.08);
+    text-decoration: none;
+}
+
+.admin-ml-kpi-card.is-active,
+.admin-ml-kpi-card.is-active-filter {
+    outline: 2px solid #4f46e5;
+    outline-offset: -2px;
+    box-shadow: 0 6px 16px rgba(79, 70, 229, 0.14);
+    background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+}
+
+.admin-ml-kpi-card.accent-green.is-active,
+.admin-ml-kpi-card.accent-green.is-active-filter {
+    outline-color: #16a34a;
+    box-shadow: 0 6px 16px rgba(22, 163, 74, 0.14);
+}
+
+.admin-ml-kpi-card.accent-orange.is-active,
+.admin-ml-kpi-card.accent-orange.is-active-filter {
+    outline-color: #d97706;
+    box-shadow: 0 6px 16px rgba(217, 119, 6, 0.14);
+}
+
+.admin-ml-kpi-card.accent-dark.is-active,
+.admin-ml-kpi-card.accent-dark.is-active-filter {
+    outline-color: #475569;
+    box-shadow: 0 6px 16px rgba(71, 85, 105, 0.14);
+}
+
+/* Unified Toolbar & Inspector Toggle */
+.admin-ml-toolbar-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.admin-ml-toolbar-right {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+}
+
+.admin-ml-inspector-toggle-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 8px 14px;
+    border-radius: 10px;
+    border: 1px solid #c7d2fe;
+    background: #eef2ff;
+    color: #3730a3;
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all 0.18s ease;
+}
+
+.admin-ml-inspector-toggle-btn:hover {
+    background: #e0e7ff;
+    border-color: #818cf8;
+}
+
+.admin-ml-inspector-toggle-btn.is-open {
+    background: #4338ca;
+    border-color: #4338ca;
+    color: #ffffff;
+}
+
+.admin-ml-toggle-chevron {
+    font-size: 11px;
+    transition: transform 0.2s ease;
+}
+
+.admin-ml-inspector-toggle-btn.is-open .admin-ml-toggle-chevron {
+    transform: rotate(180deg);
+}
+
 .admin-ml-api-box {
     background: linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%);
     border: 1px solid #cbd5e1;
     border-radius: 14px;
     padding: 16px 18px;
     margin-bottom: 18px;
+}
+
+.admin-ml-api-box-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.admin-ml-api-close-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 10px;
+    border-radius: 8px;
+    border: 1px solid #cbd5e1;
+    background: #ffffff;
+    color: #475569;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+}
+
+.admin-ml-api-close-btn:hover {
+    background: #f1f5f9;
+    color: #0f172a;
 }
 
 .admin-ml-api-box-header h4 {
@@ -2082,13 +2203,29 @@ textarea.admin-form-control {
 .admin-ml-session-table td {
     max-width: none;
     white-space: normal;
-    padding: 10px 8px;
+    padding: 11px 10px;
+    vertical-align: middle;
+}
+
+.admin-ml-session-row {
+    transition: background-color 0.15s ease;
+}
+
+.admin-ml-session-row.admin-ml-row-selected {
+    background-color: #eef2ff !important;
+    box-shadow: inset 3px 0 0 #4f46e5;
 }
 
 .admin-ml-session-cell {
     display: flex;
     flex-direction: column;
-    gap: 3px;
+    gap: 4px;
+}
+
+.admin-ml-session-code-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
 }
 
 .admin-ml-session-code {
@@ -2102,6 +2239,34 @@ textarea.admin-form-control {
     width: fit-content;
 }
 
+.admin-ml-copy-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border-radius: 6px;
+    border: 1px solid #e2e8f0;
+    background: #ffffff;
+    color: #64748b;
+    font-size: 12px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+
+.admin-ml-copy-btn:hover {
+    border-color: #a5b4fc;
+    background: #eef2ff;
+    color: #4338ca;
+}
+
+.admin-ml-copy-btn.is-copied {
+    border-color: #86efac;
+    background: #dcfce7;
+    color: #15803d;
+}
+
 .admin-ml-session-meta {
     font-size: 11px;
     color: #6b7280;
@@ -2111,11 +2276,18 @@ textarea.admin-form-control {
 .admin-ml-customer-cell {
     display: flex;
     flex-direction: column;
-    gap: 3px;
-    min-width: 160px;
+    gap: 4px;
+    min-width: 170px;
 }
 
 .admin-ml-customer-top {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.admin-ml-customer-sub {
     display: flex;
     align-items: center;
     gap: 6px;
@@ -2175,15 +2347,65 @@ textarea.admin-form-control {
     white-space: nowrap;
 }
 
+.admin-ml-behavior-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+}
+
+.admin-ml-behavior-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    font-size: 11.5px;
+    color: #334155;
+    white-space: nowrap;
+}
+
+.admin-ml-behavior-pill i {
+    color: #64748b;
+    font-size: 11px;
+}
+
+.admin-ml-behavior-pill.has-cart {
+    background: #f0fdf4;
+    border-color: #bbf7d0;
+    color: #166534;
+}
+
+.admin-ml-behavior-pill.has-cart i {
+    color: #16a34a;
+}
+
+.admin-ml-intent-combined-cell {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 210px;
+    max-width: 290px;
+}
+
+.admin-ml-intent-combined-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
 .admin-ml-prob-cell {
     min-width: 115px;
 }
 
 .admin-ml-prob-value {
-    display: block;
+    display: inline-block;
     font-size: 13.5px;
     font-weight: 750;
-    margin-bottom: 4px;
+    margin-bottom: 0;
 }
 
 .admin-ml-prob-value.text-high { color: #15803d; }
@@ -2216,7 +2438,7 @@ textarea.admin-form-control {
 .admin-ml-intent-badge {
     display: inline-flex;
     align-items: center;
-    padding: 4px 10px;
+    padding: 3px 9px;
     border-radius: 999px;
     font-size: 11.5px;
     font-weight: 700;
@@ -2242,6 +2464,16 @@ textarea.admin-form-control {
     border-color: #e5e7eb;
 }
 
+.admin-ml-strategy-preview {
+    font-size: 11.5px;
+    color: #64748b;
+    line-height: 1.35;
+    display: -webkit-box;
+    -webkit-line-clamp: 1;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
 .admin-ml-strategy-td {
     min-width: 240px;
     max-width: 340px !important;
@@ -2262,7 +2494,7 @@ textarea.admin-form-control {
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    padding: 6px 10px;
+    padding: 6px 11px;
     border-radius: 8px;
     border: 1px solid #c7d2fe;
     background: #eef2ff;
@@ -2277,5 +2509,22 @@ textarea.admin-form-control {
 .admin-ml-api-trigger-btn:hover {
     background: #e0e7ff;
     border-color: #818cf8;
+}
+
+.admin-ml-pagination {
+    border-top: 1px solid #f1f5f9;
+    margin-top: 10px;
+    padding-top: 14px;
+}
+
+@media (max-width: 992px) {
+    .admin-ml-toolbar-right {
+        margin-left: 0;
+        width: 100%;
+    }
+    .admin-ml-inspector-toggle-btn {
+        width: 100%;
+        justify-content: center;
+    }
 }
 

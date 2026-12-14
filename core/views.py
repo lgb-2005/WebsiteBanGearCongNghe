@@ -678,6 +678,10 @@ def admin_analytics(request):
     intent_filter = (request.GET.get('intent_filter') or 'all').strip().lower()
     if intent_filter not in {'all', 'high', 'medium', 'low'}:
         intent_filter = 'all'
+    try:
+        intent_page = max(1, int(request.GET.get('intent_page') or 1))
+    except (TypeError, ValueError):
+        intent_page = 1
 
     date_from = None
     date_to   = None
@@ -721,12 +725,15 @@ def admin_analytics(request):
     session_stats    = get_session_analytics(date_from=date_from, date_to=date_to)
     ml_intent_dashboard = get_ml_purchase_intent_dashboard(
         request=request,
-        limit=max(top_limit, 15),
         date_from=date_from,
         date_to=date_to,
         intent_filter=intent_filter,
         search_query=intent_query,
+        page=intent_page,
+        per_page=8,
     )
+    intent_pagination_query = _build_query_string(request, excluded_keys=['intent_page'])
+    intent_filter_query = _build_query_string(request, excluded_keys=['intent_page', 'intent_filter'])
 
     traffic_labels   = [t['period_label']  for t in traffic]
     traffic_sessions = [t['session_count'] for t in traffic]
@@ -751,6 +758,10 @@ def admin_analytics(request):
         'ml_intent_dashboard': ml_intent_dashboard,
         'intent_query':        intent_query,
         'intent_filter':       intent_filter,
+        'intent_page':         ml_intent_dashboard['page_obj'].number,
+        'intent_query_string': intent_pagination_query,
+        'intent_pagination_query': intent_pagination_query,
+        'intent_filter_query': intent_filter_query,
         'traffic_labels_json':   json.dumps(traffic_labels),
         'traffic_sessions_json': json.dumps(traffic_sessions),
         'traffic_guests_json':   json.dumps(traffic_guests),

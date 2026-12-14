@@ -484,30 +484,39 @@ def get_session_analytics(date_from=None, date_to=None):
 
 def get_ml_purchase_intent_dashboard(
     request=None,
-    limit=15,
+    limit=None,
     date_from=None,
     date_to=None,
     intent_filter='all',
     search_query='',
+    page=1,
+    per_page=8,
 ):
     """
     Tổng hợp dữ liệu Dự đoán Ý định Mua hàng (ML Purchase Intent) cho trang
     /admin-dashboard/analytics/.
     - Chỉ đọc dữ liệu (Read-only), tận dụng cache 30s của get_customer_purchase_intent_payload.
     - Trả về 4 chỉ số KPI phân tầng ý định mua + danh sách phiên đã chấm điểm kèm
-      thông tin khách hàng, trạng thái phiên Chatbot và chiến lược tư vấn.
+      thông tin khách hàng, trạng thái phiên Chatbot, chiến lược tư vấn và phân trang.
     """
     from types import SimpleNamespace
+    from django.core.paginator import Paginator
 
     search_query = ' '.join((search_query or '').split())
     intent_filter = (intent_filter or 'all').strip().lower()
     if intent_filter not in {'all', 'high', 'medium', 'low'}:
         intent_filter = 'all'
 
+    has_explicit_limit = limit is not None
     try:
-        limit = max(1, int(limit or 15))
+        effective_per_page = max(1, int(limit if has_explicit_limit else (per_page or 8)))
     except (TypeError, ValueError):
-        limit = 15
+        effective_per_page = 8
+
+    try:
+        page_num = max(1, int(page or 1))
+    except (TypeError, ValueError):
+        page_num = 1
 
     optimal_threshold = 0.31
     champion_model_name = 'HistGradientBoosting'
@@ -523,6 +532,9 @@ def get_ml_purchase_intent_dashboard(
 
     optimal_threshold_pct = round(optimal_threshold * 100, 1)
     medium_threshold_pct = round(optimal_threshold * 50, 1)
+
+    empty_paginator = Paginator([], effective_per_page)
+    empty_page_obj = empty_paginator.get_page(1)
 
     default_payload = {
         'champion_model_name': champion_model_name,
@@ -541,6 +553,12 @@ def get_ml_purchase_intent_dashboard(
         'search_query': search_query,
         'is_filtered': bool(search_query or intent_filter != 'all'),
         'sessions': [],
+        'page_obj': empty_page_obj,
+        'paginator': empty_paginator,
+        'page_range': list(empty_paginator.page_range),
+        'filtered_count': 0,
+        'start_index': 0,
+        'end_index': 0,
     }
 
     try:
@@ -567,7 +585,10 @@ def get_ml_purchase_intent_dashboard(
                 q_filter |= Q(user_id=int(search_query))
             session_qs = session_qs.filter(q_filter)
 
-        max_scan = max(limit * 4, 60)
+        if has_explicit_limit:
+            max_scan = max(effective_per_page * 4, 60)
+        else:
+            max_scan = max(effective_per_page * 10, 60)
         candidate_sessions = list(session_qs.order_by('-updated_at', '-created_at')[:max_scan])
         if not candidate_sessions:
             return default_payload
@@ -584,64 +605,12 @@ def get_ml_purchase_intent_dashboard(
             session=getattr(request, 'session', {}) if request is not None else {},
         )
 
-        user_chat_map = {}
-        session_chat_map = {}
-        try:
-            from chatbot.models import ChatTurnLog, Conversation
-
-            user_ids = {s.user_id for s in candidate_sessions if s.user_id}
-            if user_ids:
-                convs = (
-                    Conversation.objects
-                    .filter(user_id__in=user_ids)
-                    .annotate(
-                        turn_count=Count('turn_logs', distinct=True),
-                        user_msg_count=Count(
-                            'messages',
-                            filter=Q(messages__role='user'),
-                            distinct=True,
-                        ),
-                    )
-                    .order_by('-updated_at')
-                )
-                for conv in convs:
-                    turns = conv.turn_count or conv.user_msg_count or 0
-                    existing = user_chat_map.get(conv.user_id)
-                    if existing is None:
-                        user_chat_map[conv.user_id] = {
-                            'conversation_id': conv.pk,
-                            'turn_count': turns,
-                        }
-                    else:
-                        existing['turn_count'] += turns
-
-            candidate_sid_set = {str(s.pk) for s in candidate_sessions}
-            if candidate_sid_set:
-                recent_logs = (
-                    ChatTurnLog.objects
-                    .filter(conversation__isnull=False, resolved_aliases__isnull=False)
-                    .order_by('-created_at')[:300]
-                )
-                for log in recent_logs:
-                    aliases = log.resolved_aliases if isinstance(log.resolved_aliases, dict) else {}
-                    ml_snap = aliases.get('_ml_purchase_intent')
-                    if isinstance(ml_snap, dict):
-                        snap_sid = str(ml_snap.get('user_session') or '')
-                        if snap_sid in candidate_sid_set:
-                            info = session_chat_map.setdefault(
-                                snap_sid,
-                                {'conversation_id': log.conversation_id, 'turn_count': 0},
-                            )
-                            info['turn_count'] += 1
-        except Exception:
-            pass
-
         total_scored_sessions = 0
         high_intent_count = 0
         medium_intent_count = 0
         low_intent_count = 0
         prob_sum = 0.0
-        sessions = []
+        filtered_items = []
 
         for session in candidate_sessions:
             sid_str = str(session.pk)
@@ -667,9 +636,68 @@ def get_ml_purchase_intent_dashboard(
             if intent_filter in ('high', 'medium', 'low') and level != intent_filter:
                 continue
 
-            if len(sessions) >= limit:
-                continue
+            filtered_items.append((session, sid_str, payload, level, prob_pct))
 
+        filtered_count = len(filtered_items)
+        paginator = Paginator(filtered_items, effective_per_page)
+        page_obj = paginator.get_page(page_num)
+        page_items = list(page_obj.object_list)
+
+        user_chat_map = {}
+        session_chat_map = {}
+        if page_items:
+            try:
+                from chatbot.models import ChatTurnLog, Conversation
+
+                user_ids = {s.user_id for s, _, _, _, _ in page_items if s.user_id}
+                if user_ids:
+                    convs = (
+                        Conversation.objects
+                        .filter(user_id__in=user_ids)
+                        .annotate(
+                            turn_count=Count('turn_logs', distinct=True),
+                            user_msg_count=Count(
+                                'messages',
+                                filter=Q(messages__role='user'),
+                                distinct=True,
+                            ),
+                        )
+                        .order_by('-updated_at')
+                    )
+                    for conv in convs:
+                        turns = conv.turn_count or conv.user_msg_count or 0
+                        existing = user_chat_map.get(conv.user_id)
+                        if existing is None:
+                            user_chat_map[conv.user_id] = {
+                                'conversation_id': conv.pk,
+                                'turn_count': turns,
+                            }
+                        else:
+                            existing['turn_count'] += turns
+
+                page_sid_set = {sid_str for _, sid_str, _, _, _ in page_items}
+                if page_sid_set:
+                    recent_logs = (
+                        ChatTurnLog.objects
+                        .filter(conversation__isnull=False, resolved_aliases__isnull=False)
+                        .order_by('-created_at')[:300]
+                    )
+                    for log in recent_logs:
+                        aliases = log.resolved_aliases if isinstance(log.resolved_aliases, dict) else {}
+                        ml_snap = aliases.get('_ml_purchase_intent')
+                        if isinstance(ml_snap, dict):
+                            snap_sid = str(ml_snap.get('user_session') or '')
+                            if snap_sid in page_sid_set:
+                                info = session_chat_map.setdefault(
+                                    snap_sid,
+                                    {'conversation_id': log.conversation_id, 'turn_count': 0},
+                                )
+                                info['turn_count'] += 1
+            except Exception:
+                pass
+
+        sessions = []
+        for session, sid_str, payload, level, prob_pct in page_items:
             behavior = payload.get('behavior_summary') or {}
             chat_info = session_chat_map.get(sid_str) or (
                 user_chat_map.get(session.user_id) if session.user_id else None
@@ -709,6 +737,10 @@ def get_ml_purchase_intent_dashboard(
                 'consultation_strategy': payload.get('consultation_strategy', ''),
             })
 
+        page_obj.object_list = sessions
+        start_index = page_obj.start_index() if filtered_count > 0 else 0
+        end_index = page_obj.end_index() if filtered_count > 0 else 0
+
         return {
             'champion_model_name': champion_model_name,
             'optimal_threshold': optimal_threshold,
@@ -738,6 +770,12 @@ def get_ml_purchase_intent_dashboard(
             'search_query': search_query,
             'is_filtered': bool(search_query or intent_filter != 'all'),
             'sessions': sessions,
+            'page_obj': page_obj,
+            'paginator': paginator,
+            'page_range': list(paginator.page_range),
+            'filtered_count': filtered_count,
+            'start_index': start_index,
+            'end_index': end_index,
         }
     except Exception as e:
         print(f'[analytics_service] get_ml_purchase_intent_dashboard error: {e}')

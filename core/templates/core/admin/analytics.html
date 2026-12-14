@@ -59,20 +59,28 @@
         </div>
     </div>
 
-    <!-- 4 Thẻ KPI Phân bố Ý định Mua -->
-    <div class="admin-analytics-grid admin-analytics-grid--4col" style="margin-bottom: 20px;">
-        <article class="admin-stat-card accent-blue" style="margin-bottom:0;">
+    <!-- 4 Thẻ KPI Phân bố Ý định Mua (Clickable Filter Cards) -->
+    <div class="admin-analytics-grid admin-analytics-grid--4col admin-ml-kpi-grid" style="margin-bottom: 18px;">
+        <a href="?intent_filter=all{{ intent_filter_query }}#mlPurchaseIntentSection"
+           class="admin-stat-card accent-blue admin-ml-kpi-card is-clickable {% if intent_filter == 'all' %}is-active is-active-filter{% endif %}"
+           data-filter-value="all"
+           style="margin-bottom:0;"
+           title="Bấm để xem tất cả phiên đã chấm điểm ML">
             <div class="admin-stat-icon"><i class="bi bi-robot"></i></div>
             <div class="admin-stat-content">
-                <span class="admin-stat-label">Phiên đã chấm điểm ML</span>
+                <span class="admin-stat-label">Tất cả phiên đã chấm điểm</span>
                 <strong class="admin-stat-value">{{ ml_intent_dashboard.total_scored_sessions }}</strong>
                 <div class="admin-stat-secondary">
                     <span class="admin-stat-trend neutral">Xác suất TB: {{ ml_intent_dashboard.avg_probability_pct }}%</span>
                 </div>
             </div>
-        </article>
+        </a>
 
-        <article class="admin-stat-card accent-green" style="margin-bottom:0;">
+        <a href="?intent_filter=high{{ intent_filter_query }}#mlPurchaseIntentSection"
+           class="admin-stat-card accent-green admin-ml-kpi-card is-clickable {% if intent_filter == 'high' %}is-active is-active-filter{% endif %}"
+           data-filter-value="high"
+           style="margin-bottom:0;"
+           title="Bấm để lọc các phiên có khả năng mua cao">
             <div class="admin-stat-icon"><i class="bi bi-fire"></i></div>
             <div class="admin-stat-content">
                 <span class="admin-stat-label">Khả năng mua cao (&ge; {{ ml_intent_dashboard.optimal_threshold_pct }}%)</span>
@@ -81,9 +89,13 @@
                     <span class="admin-stat-trend positive">{{ ml_intent_dashboard.high_intent_rate }}% tổng phiên</span>
                 </div>
             </div>
-        </article>
+        </a>
 
-        <article class="admin-stat-card accent-orange" style="margin-bottom:0;">
+        <a href="?intent_filter=medium{{ intent_filter_query }}#mlPurchaseIntentSection"
+           class="admin-stat-card accent-orange admin-ml-kpi-card is-clickable {% if intent_filter == 'medium' %}is-active is-active-filter{% endif %}"
+           data-filter-value="medium"
+           style="margin-bottom:0;"
+           title="Bấm để lọc các phiên đang cân nhắc">
             <div class="admin-stat-icon"><i class="bi bi-hourglass-split"></i></div>
             <div class="admin-stat-content">
                 <span class="admin-stat-label">Đang cân nhắc ({{ ml_intent_dashboard.medium_threshold_pct }}% - {{ ml_intent_dashboard.optimal_threshold_pct }}%)</span>
@@ -92,9 +104,13 @@
                     <span class="admin-stat-trend neutral">{{ ml_intent_dashboard.medium_intent_rate }}% tổng phiên</span>
                 </div>
             </div>
-        </article>
+        </a>
 
-        <article class="admin-stat-card accent-dark" style="margin-bottom:0;">
+        <a href="?intent_filter=low{{ intent_filter_query }}#mlPurchaseIntentSection"
+           class="admin-stat-card accent-dark admin-ml-kpi-card is-clickable {% if intent_filter == 'low' %}is-active is-active-filter{% endif %}"
+           data-filter-value="low"
+           style="margin-bottom:0;"
+           title="Bấm để lọc các phiên mới tham khảo">
             <div class="admin-stat-icon"><i class="bi bi-compass"></i></div>
             <div class="admin-stat-content">
                 <span class="admin-stat-label">Mới tham khảo (&lt; {{ ml_intent_dashboard.medium_threshold_pct }}%)</span>
@@ -103,41 +119,10 @@
                     <span class="admin-stat-trend negative">{{ ml_intent_dashboard.low_intent_rate }}% tổng phiên</span>
                 </div>
             </div>
-        </article>
+        </a>
     </div>
 
-    <!-- Khung Tra cứu Nhanh REST API (/chatbot/api/purchase-intent/) -->
-    <div class="admin-ml-api-box">
-        <div class="admin-ml-api-box-header">
-            <div>
-                <h4><i class="bi bi-lightning-charge-fill"></i> Tra cứu Trực tiếp qua REST API (<code>GET /chatbot/api/purchase-intent/</code>)</h4>
-                <p>Chấm điểm tức thì từ Model ML đã hiệu chỉnh xác suất — Không gọi qua LLM Gemini, tiết kiệm 100% Quota API.</p>
-            </div>
-        </div>
-        <div class="admin-ml-api-controls">
-            <div class="admin-analytics-filter-group">
-                <label class="admin-analytics-filter-label" for="mlApiLookupType">Loại tra cứu</label>
-                <select id="mlApiLookupType" class="admin-analytics-select">
-                    <option value="session_id">Theo Session ID (UUID)</option>
-                    <option value="user_id">Theo User ID (Tài khoản)</option>
-                    <option value="q">Theo Email / Tên khách hàng</option>
-                </select>
-            </div>
-            <div class="admin-analytics-filter-group admin-ml-api-input-wrap">
-                <label class="admin-analytics-filter-label" for="mlApiLookupInput">Thông tin tra cứu</label>
-                <input id="mlApiLookupInput" type="search" class="admin-analytics-input" placeholder="Nhập UUID phiên (Session ID), User ID hoặc Email khách hàng...">
-            </div>
-            <button type="button" id="mlApiLookupBtn" class="admin-analytics-btn-apply">
-                <i class="bi bi-search"></i> Tra cứu API
-            </button>
-            <button type="button" id="mlApiClearBtn" class="admin-analytics-btn-reset">
-                Xóa
-            </button>
-        </div>
-        <div id="mlApiLookupResult" class="admin-ml-api-result" hidden></div>
-    </div>
-
-    <!-- Bộ lọc & Tìm kiếm Danh sách Phiên trên Bảng -->
+    <!-- Thanh công cụ hợp nhất (Unified Filter & Action Bar) -->
     <form method="get" action="#mlPurchaseIntentSection" class="admin-analytics-filter admin-ml-table-filter" id="mlIntentTableFilterForm">
         <input type="hidden" name="period" value="{{ current_period }}">
         <input type="hidden" name="date_from" value="{{ current_date_from }}">
@@ -162,33 +147,82 @@
             </select>
         </div>
 
-        <button type="submit" class="admin-analytics-btn-apply">Lọc danh sách</button>
-        {% if ml_intent_dashboard.is_filtered %}
-        <a href="{% url 'core:admin_analytics' %}?period={{ current_period }}&amp;date_from={{ current_date_from }}&amp;date_to={{ current_date_to }}&amp;top_limit={{ current_top_limit }}#mlPurchaseIntentSection" class="admin-analytics-btn-reset">Xóa lọc</a>
-        {% endif %}
+        <div class="admin-ml-toolbar-actions">
+            <button type="submit" class="admin-analytics-btn-apply">
+                <i class="bi bi-funnel"></i> Lọc danh sách
+            </button>
+            {% if ml_intent_dashboard.is_filtered %}
+            <a href="{% url 'core:admin_analytics' %}?period={{ current_period }}&amp;date_from={{ current_date_from }}&amp;date_to={{ current_date_to }}&amp;top_limit={{ current_top_limit }}#mlPurchaseIntentSection" class="admin-analytics-btn-reset">Xóa lọc</a>
+            {% endif %}
+        </div>
+
+        <div class="admin-ml-toolbar-right">
+            <button type="button" id="mlToggleApiPanelBtn" class="admin-ml-inspector-toggle-btn" aria-expanded="false" aria-controls="mlApiInspectorPanel">
+                <i class="bi bi-lightning-charge-fill"></i>
+                <span>Tra cứu / Kiểm thử REST API</span>
+                <i class="bi bi-chevron-down admin-ml-toggle-chevron"></i>
+            </button>
+        </div>
     </form>
 
-    <!-- Bảng Danh sách Phiên Khách hàng & Chiến lược Tư vấn -->
+    <!-- Khung Chi tiết Phiên & Tra cứu Trực tiếp REST API (/chatbot/api/purchase-intent/) -->
+    <div class="admin-ml-api-box" id="mlApiInspectorPanel" hidden>
+        <div class="admin-ml-api-box-header">
+            <div>
+                <h4><i class="bi bi-lightning-charge-fill"></i> Chi tiết Phiên &amp; Tra cứu Trực tiếp qua REST API (<code>GET /chatbot/api/purchase-intent/</code>)</h4>
+                <p>Chấm điểm tức thì từ Model ML đã hiệu chỉnh xác suất — Không gọi qua LLM Gemini, tiết kiệm 100% Quota API.</p>
+            </div>
+            <button type="button" id="mlCloseApiPanelBtn" class="admin-ml-api-close-btn" title="Thu gọn khung tra cứu">
+                <i class="bi bi-x-lg"></i> Thu gọn
+            </button>
+        </div>
+        <div class="admin-ml-api-controls">
+            <div class="admin-analytics-filter-group">
+                <label class="admin-analytics-filter-label" for="mlApiLookupType">Loại tra cứu</label>
+                <select id="mlApiLookupType" class="admin-analytics-select">
+                    <option value="session_id">Theo Session ID (UUID)</option>
+                    <option value="user_id">Theo User ID (Tài khoản)</option>
+                    <option value="q">Theo Email / Tên khách hàng</option>
+                </select>
+            </div>
+            <div class="admin-analytics-filter-group admin-ml-api-input-wrap">
+                <label class="admin-analytics-filter-label" for="mlApiLookupInput">Thông tin tra cứu</label>
+                <input id="mlApiLookupInput" type="search" class="admin-analytics-input" placeholder="Nhập UUID phiên (Session ID), User ID hoặc Email khách hàng...">
+            </div>
+            <button type="button" id="mlApiLookupBtn" class="admin-analytics-btn-apply">
+                <i class="bi bi-search"></i> Tra cứu API
+            </button>
+            <button type="button" id="mlApiClearBtn" class="admin-analytics-btn-reset">
+                Xóa
+            </button>
+        </div>
+        <div id="mlApiLookupResult" class="admin-ml-api-result" hidden></div>
+    </div>
+
+    <!-- Bảng Danh sách Phiên Khách hàng & Chiến lược Tư vấn (5 cột tinh gọn) -->
     <div class="admin-ml-table-container">
         {% if ml_intent_dashboard.sessions %}
         <table class="admin-analytics-table admin-ml-session-table">
             <thead>
                 <tr>
-                    <th>Mã Phiên (Session)</th>
-                    <th>Khách hàng &amp; Chatbot</th>
-                    <th>Hành vi trong phiên</th>
-                    <th>Xác suất mua dự đoán</th>
-                    <th>Phân loại ý định</th>
-                    <th>Chiến lược tư vấn Chatbot áp dụng</th>
-                    <th>Thao tác</th>
+                    <th>Mã Phiên</th>
+                    <th>Khách hàng</th>
+                    <th>Hành vi phiên</th>
+                    <th>Ý định mua (ML)</th>
+                    <th>Chi tiết</th>
                 </tr>
             </thead>
             <tbody>
             {% for row in ml_intent_dashboard.sessions %}
-            <tr>
+            <tr class="admin-ml-session-row" data-row-session="{{ row.session_id }}">
                 <td>
                     <div class="admin-ml-session-cell">
-                        <code class="admin-ml-session-code" title="{{ row.session_id }}">{{ row.short_session_id }}</code>
+                        <div class="admin-ml-session-code-row">
+                            <code class="admin-ml-session-code" title="{{ row.session_id }}">{{ row.short_session_id }}</code>
+                            <button type="button" class="admin-ml-copy-btn" data-copy-session="{{ row.session_id }}" title="Copy Session UUID: {{ row.session_id }}">
+                                <i class="bi bi-copy"></i>
+                            </button>
+                        </div>
                         <span class="admin-ml-session-meta">
                             <i class="bi {% if row.device_type == 'mobile' %}bi-phone{% else %}bi-laptop{% endif %}"></i>
                             {{ row.device_type|default:"desktop" }} &bull; {{ row.updated_at|date:"d/m/Y H:i" }}
@@ -205,10 +239,10 @@
                             <span class="admin-ml-guest-pill">Guest</span>
                             {% endif %}
                         </div>
-                        {% if row.customer_email %}
-                        <span class="admin-ml-customer-email">{{ row.customer_email }}</span>
-                        {% endif %}
-                        <div class="admin-ml-chat-status">
+                        <div class="admin-ml-customer-sub">
+                            {% if row.customer_email %}
+                            <span class="admin-ml-customer-email">{{ row.customer_email }}</span>
+                            {% endif %}
                             {% if row.has_chatbot_session %}
                             <span class="admin-ml-chat-badge is-active" title="Hội thoại Chatbot #{{ row.conversation_id }}">
                                 <i class="bi bi-chat-dots-fill"></i> Đã chat ({{ row.chat_turn_count }} lượt)
@@ -222,28 +256,32 @@
                     </div>
                 </td>
                 <td>
-                    <div class="admin-ml-behavior-cell">
-                        <span class="admin-ml-behavior-item"><strong>{{ row.view_count }}</strong> xem ({{ row.unique_products }} SP)</span>
-                        <span class="admin-ml-behavior-item"><strong>{{ row.effective_cart_count }}</strong> giỏ ròng</span>
-                        <span class="admin-ml-behavior-item">{{ row.session_duration_sec }}s</span>
+                    <div class="admin-ml-behavior-pills">
+                        <span class="admin-ml-behavior-pill">
+                            <i class="bi bi-eye"></i> <strong>{{ row.view_count }}</strong> xem ({{ row.unique_products }} SP)
+                        </span>
+                        <span class="admin-ml-behavior-pill {% if row.effective_cart_count > 0 %}has-cart{% endif %}">
+                            <i class="bi bi-cart3"></i> <strong>{{ row.effective_cart_count }}</strong> giỏ ròng
+                        </span>
+                        <span class="admin-ml-behavior-pill">
+                            <i class="bi bi-clock"></i> {{ row.session_duration_sec }}s
+                        </span>
                     </div>
                 </td>
                 <td>
-                    <div class="admin-ml-prob-cell">
-                        <strong class="admin-ml-prob-value text-{{ row.intent_level }}">{{ row.purchase_probability_pct }}%</strong>
+                    <div class="admin-ml-intent-combined-cell">
+                        <div class="admin-ml-intent-combined-top">
+                            <span class="admin-ml-intent-badge badge-{{ row.intent_level }}">
+                                {{ row.intent_label_vi }}
+                            </span>
+                            <strong class="admin-ml-prob-value text-{{ row.intent_level }}">{{ row.purchase_probability_pct }}%</strong>
+                        </div>
                         <div class="admin-ml-prob-bar">
                             <div class="admin-ml-prob-fill is-{{ row.intent_level }}" style="width: {{ row.purchase_probability_pct }}%;"></div>
                         </div>
-                    </div>
-                </td>
-                <td>
-                    <span class="admin-ml-intent-badge badge-{{ row.intent_level }}">
-                        {{ row.intent_label_vi }}
-                    </span>
-                </td>
-                <td class="admin-ml-strategy-td">
-                    <div class="admin-ml-strategy-text" title="{{ row.consultation_strategy }}">
-                        {{ row.consultation_strategy }}
+                        <span class="admin-ml-strategy-preview" title="{{ row.consultation_strategy }}">
+                            {{ row.consultation_strategy }}
+                        </span>
                     </div>
                 </td>
                 <td>
@@ -266,13 +304,45 @@
                         data-model="{{ ml_intent_dashboard.champion_model_name }}"
                         data-strategy="{{ row.consultation_strategy }}"
                     >
-                        <i class="bi bi-terminal"></i> Tra cứu API
+                        <i class="bi bi-sliders2-vertical"></i> Chi tiết / API
                     </button>
                 </td>
             </tr>
             {% endfor %}
             </tbody>
         </table>
+
+        <!-- Thanh Phân trang Danh sách Phiên -->
+        <div class="admin-page-pagination admin-ml-pagination">
+            <span class="admin-field-hint">
+                Hiển thị <strong>{{ ml_intent_dashboard.start_index }}–{{ ml_intent_dashboard.end_index }}</strong>
+                trên tổng <strong>{{ ml_intent_dashboard.filtered_count }}</strong> phiên
+                (Trang {{ ml_intent_dashboard.page_obj.number }} / {{ ml_intent_dashboard.paginator.num_pages }})
+            </span>
+            {% if ml_intent_dashboard.paginator.num_pages > 1 %}
+            <div class="admin-page-pagination-actions">
+                {% if ml_intent_dashboard.page_obj.has_previous %}
+                <a href="?intent_page={{ ml_intent_dashboard.page_obj.previous_page_number }}{{ intent_pagination_query }}#mlPurchaseIntentSection" class="admin-ghost-btn">
+                    <i class="bi bi-chevron-left"></i> Trước
+                </a>
+                {% endif %}
+
+                {% for page_number in ml_intent_dashboard.page_range %}
+                    {% if page_number == ml_intent_dashboard.page_obj.number %}
+                    <span class="admin-primary-btn" style="pointer-events:none;">{{ page_number }}</span>
+                    {% elif page_number >= ml_intent_dashboard.page_obj.number|add:'-2' and page_number <= ml_intent_dashboard.page_obj.number|add:'2' %}
+                    <a href="?intent_page={{ page_number }}{{ intent_pagination_query }}#mlPurchaseIntentSection" class="admin-ghost-btn">{{ page_number }}</a>
+                    {% endif %}
+                {% endfor %}
+
+                {% if ml_intent_dashboard.page_obj.has_next %}
+                <a href="?intent_page={{ ml_intent_dashboard.page_obj.next_page_number }}{{ intent_pagination_query }}#mlPurchaseIntentSection" class="admin-ghost-btn">
+                    Sau <i class="bi bi-chevron-right"></i>
+                </a>
+                {% endif %}
+            </div>
+            {% endif %}
+        </div>
         {% else %}
         <p class="admin-analytics-empty">Không tìm thấy phiên truy cập có hành vi mua sắm phù hợp với bộ lọc hiện tại.</p>
         {% endif %}
@@ -711,14 +781,86 @@
         }).render();
     }
 
-    // --- Section 9: ML Purchase Intent Live REST API Lookup ---
-    const lookupTypeEl   = document.getElementById('mlApiLookupType');
-    const lookupInputEl  = document.getElementById('mlApiLookupInput');
-    const lookupBtnEl    = document.getElementById('mlApiLookupBtn');
-    const clearBtnEl     = document.getElementById('mlApiClearBtn');
-    const resultBoxEl    = document.getElementById('mlApiLookupResult');
-    const tableSearchEl  = document.getElementById('ml-intent-search-input');
-    const tableFilterForm= document.getElementById('mlIntentTableFilterForm');
+    // --- Section 9: ML Purchase Intent Live REST API Lookup & UI Interactions ---
+    const lookupTypeEl     = document.getElementById('mlApiLookupType');
+    const lookupInputEl    = document.getElementById('mlApiLookupInput');
+    const lookupBtnEl      = document.getElementById('mlApiLookupBtn');
+    const clearBtnEl       = document.getElementById('mlApiClearBtn');
+    const resultBoxEl      = document.getElementById('mlApiLookupResult');
+    const tableSearchEl    = document.getElementById('ml-intent-search-input');
+    const tableFilterForm  = document.getElementById('mlIntentTableFilterForm');
+    const apiPanelEl       = document.getElementById('mlApiInspectorPanel');
+    const toggleApiPanelBtn= document.getElementById('mlToggleApiPanelBtn');
+    const closeApiPanelBtn = document.getElementById('mlCloseApiPanelBtn');
+
+    function setApiPanelOpen(isOpen) {
+        if (!apiPanelEl) return;
+        apiPanelEl.hidden = !isOpen;
+        if (toggleApiPanelBtn) {
+            toggleApiPanelBtn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+            toggleApiPanelBtn.classList.toggle('is-open', Boolean(isOpen));
+        }
+        if (!isOpen) {
+            document.querySelectorAll('.admin-ml-session-row.admin-ml-row-selected').forEach(function (row) {
+                row.classList.remove('admin-ml-row-selected');
+            });
+        }
+    }
+
+    function highlightSelectedSessionRow(sessionId) {
+        const target = String(sessionId || '').trim();
+        document.querySelectorAll('.admin-ml-session-row').forEach(function (row) {
+            const isMatch = Boolean(target && row.dataset.rowSession === target);
+            row.classList.toggle('admin-ml-row-selected', isMatch);
+        });
+    }
+
+    if (toggleApiPanelBtn) {
+        toggleApiPanelBtn.addEventListener('click', function () {
+            const willOpen = apiPanelEl ? apiPanelEl.hidden : false;
+            setApiPanelOpen(willOpen);
+            if (willOpen && lookupInputEl) {
+                lookupInputEl.focus();
+            }
+        });
+    }
+
+    if (closeApiPanelBtn) {
+        closeApiPanelBtn.addEventListener('click', function () {
+            setApiPanelOpen(false);
+        });
+    }
+
+    document.querySelectorAll('.admin-ml-copy-btn').forEach(function (copyBtn) {
+        copyBtn.addEventListener('click', function () {
+            const textToCopy = copyBtn.dataset.copySession || '';
+            if (!textToCopy) return;
+            const iconEl = copyBtn.querySelector('i');
+            const markCopied = function () {
+                copyBtn.classList.add('is-copied');
+                if (iconEl) {
+                    iconEl.className = 'bi bi-check2';
+                }
+                setTimeout(function () {
+                    copyBtn.classList.remove('is-copied');
+                    if (iconEl) {
+                        iconEl.className = 'bi bi-copy';
+                    }
+                }, 1500);
+            };
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(textToCopy).then(markCopied).catch(markCopied);
+            } else {
+                const tempInput = document.createElement('input');
+                tempInput.value = textToCopy;
+                document.body.appendChild(tempInput);
+                tempInput.select();
+                try { document.execCommand('copy'); } catch (_e) {}
+                document.body.removeChild(tempInput);
+                markCopied();
+            }
+        });
+    });
 
     function escapeHtml(value) {
         return String(value ?? '')
@@ -780,6 +922,7 @@
 
     function renderApiLookupResult(payload, sourceLabel) {
         if (!resultBoxEl) return;
+        setApiPanelOpen(true);
         resultBoxEl.hidden = false;
 
         if (!payload || !payload.available) {
@@ -815,6 +958,7 @@
         const durationSec = Math.round(Number(behavior.session_duration_sec || 0));
         const avgPriceUsd = Number(behavior.avg_price_usd || 0).toFixed(2);
         const latencyMs = payload.inference_latency_ms !== undefined ? `${payload.inference_latency_ms} ms` : '< 2 ms';
+        highlightSelectedSessionRow(payload.user_session || '');
 
         resultBoxEl.innerHTML = `
             <div class="admin-ml-api-result-card">
@@ -847,6 +991,7 @@
 
     async function executePurchaseIntentLookup(type, rawValue, fallbackDataset) {
         const val = String(rawValue || '').trim();
+        setApiPanelOpen(true);
         if (!val) {
             if (lookupInputEl) lookupInputEl.focus();
             return;
@@ -924,18 +1069,20 @@
                 resultBoxEl.hidden = true;
                 resultBoxEl.innerHTML = '';
             }
+            highlightSelectedSessionRow('');
         });
     }
 
     document.querySelectorAll('.admin-ml-api-trigger-btn').forEach(function (btn) {
         btn.addEventListener('click', function () {
             const sid = btn.dataset.sessionId || '';
+            setApiPanelOpen(true);
+            highlightSelectedSessionRow(sid);
             if (lookupTypeEl) lookupTypeEl.value = 'session_id';
             if (lookupInputEl) lookupInputEl.value = sid;
             executePurchaseIntentLookup('session_id', sid, btn.dataset);
-            const apiBox = document.querySelector('.admin-ml-api-box');
-            if (apiBox && apiBox.scrollIntoView) {
-                apiBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            if (apiPanelEl && apiPanelEl.scrollIntoView) {
+                apiPanelEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
             }
         });
     });

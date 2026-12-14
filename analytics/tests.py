@@ -138,14 +138,42 @@ class AdminPurchaseIntentDashboardTests(TestCase):
         store = self.client.session
         store['admin_dashboard_user_id'] = self.admin.pk
         store.save()
-        response = self.client.get(url, {'intent_filter': 'high', 'intent_q': self.owner.email})
+        response = self.client.get(url, {'intent_filter': 'high', 'intent_q': self.owner.email, 'intent_page': '1'})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.context['intent_filter'], 'high')
         self.assertEqual(response.context['intent_query'], self.owner.email)
+        self.assertEqual(response.context['intent_page'], 1)
+        self.assertIn('intent_filter=high', response.context['intent_pagination_query'])
+        self.assertNotIn('intent_filter=', response.context['intent_filter_query'])
         self.assertEqual(response.context['ml_intent_dashboard']['total_scored_sessions'], 1)
+        self.assertEqual(response.context['ml_intent_dashboard']['filtered_count'], 1)
+        self.assertEqual(response.context['ml_intent_dashboard']['start_index'], 1)
+        self.assertEqual(response.context['ml_intent_dashboard']['end_index'], 1)
         for content in ('id="mlPurchaseIntentSection"', '/chatbot/api/purchase-intent/',
-                        str(self.sessions[0].pk)):
+                        'id="mlApiInspectorPanel"', 'admin-ml-kpi-card',
+                        'admin-ml-copy-btn', str(self.sessions[0].pk)):
             self.assertContains(response, content)
+
+    def test_dashboard_pagination_preserves_global_kpis(self):
+        from analytics.models import Event, Session
+        from analytics.analytics_service import get_ml_purchase_intent_dashboard as dashboard
+        for _ in range(10):
+            session = Session.objects.create()
+            Event.objects.create(session=session, event_type='view_product')
+        payload = {'available': True, 'intent_level': 'high', 'purchase_probability_pct': 75.0}
+        with patch('analytics.ml.purchase_intent.get_customer_purchase_intent_payload',
+                   return_value=payload):
+            page1 = dashboard(page=1, per_page=8)
+            page2 = dashboard(page=2, per_page=8)
+        self.assertEqual(page1['total_scored_sessions'], 13)
+        self.assertEqual(page1['filtered_count'], 13)
+        self.assertEqual(len(page1['sessions']), 8)
+        self.assertEqual((page1['start_index'], page1['end_index']), (1, 8))
+        self.assertTrue(page1['page_obj'].has_next())
+        self.assertEqual(page2['total_scored_sessions'], 13)
+        self.assertEqual(len(page2['sessions']), 5)
+        self.assertEqual((page2['start_index'], page2['end_index']), (9, 13))
+        self.assertTrue(page2['page_obj'].has_previous())
 
 
 class SessionFeatureTests(TestCase):
