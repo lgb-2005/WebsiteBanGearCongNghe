@@ -38,7 +38,7 @@
 {% endblock %}
 
 {% block content %}
-<div class="admin-dashboard-page">
+<div class="admin-dashboard-page{% block admin_page_class %}{% endblock %}">
     <div class="admin-dashboard-shell container-fluid">
         <aside class="admin-sidebar">
             <div class="admin-brand-block">
@@ -47,6 +47,10 @@
             </div>
 
             <nav class="admin-nav-menu">
+                <a href="{% url 'core:admin_chatbot_conversations' %}" class="admin-nav-item{% if active_panel == 'chatbot' %} active{% endif %}">
+                    <i class="bi bi-chat-dots"></i>
+                    <span>Hội thoại Chatbot</span>
+                </a>
                 <a href="{% url 'core:admin_dashboard' %}" class="admin-nav-item{% if active_panel == 'overview' %} active{% endif %}">
                     <i class="bi bi-grid-1x2"></i>
                     <span>Tổng quan</span>

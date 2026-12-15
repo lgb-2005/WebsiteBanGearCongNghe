@@ -1,0 +1,48 @@
+{% extends 'core/admin/base.html' %}
+{% load static %}
+{% block admin_page_class %} admin-chat-page{% endblock %}
+
+{% block admin_content %}
+<div class="admin-overview-grid admin-chat-stats">
+    <article class="admin-stat-card accent-dark"><span class="admin-stat-icon"><i class="bi bi-chat-dots"></i></span><div class="admin-stat-content"><span class="admin-stat-label">Tổng hội thoại</span><strong class="admin-stat-value">{{ chatbot_stats.total_conversations }}</strong></div></article>
+    <article class="admin-stat-card accent-green"><span class="admin-stat-icon"><i class="bi bi-chat-square-text"></i></span><div class="admin-stat-content"><span class="admin-stat-label">Tổng lượt chat</span><strong class="admin-stat-value">{{ chatbot_stats.total_turns }}</strong></div></article>
+    <article class="admin-stat-card"><span class="admin-stat-icon"><i class="bi bi-clock"></i></span><div class="admin-stat-content"><span class="admin-stat-label">Độ trễ trung bình</span><strong class="admin-stat-value">{% if chatbot_stats.avg_latency_ms != None %}{{ chatbot_stats.avg_latency_ms|floatformat:0 }} ms{% else %}—{% endif %}</strong></div></article>
+    <article class="admin-stat-card accent-red-soft"><span class="admin-stat-icon"><i class="bi bi-shield-exclamation"></i></span><div class="admin-stat-content"><span class="admin-stat-label">Lượt Guardrail chặn</span><strong class="admin-stat-value">{{ chatbot_stats.blocked_turns }}</strong></div></article>
+</div>
+<section class="admin-panel admin-chat-panel" aria-label="Lịch sử hội thoại Chatbot">
+    <div id="chatbot-session-notice" class="admin-chat-session-notice" role="alert" hidden>Phiên quản trị đã hết hạn. <a id="chatbot-login" hidden>Đăng nhập quản trị</a></div>
+    <div id="admin-chat-app" class="admin-chat-shell" data-list-url="{% url 'core:admin_chatbot_list_api' %}" data-page-url="{% url 'core:admin_chatbot_conversations' %}" data-detail-url="{% url 'core:admin_chatbot_detail_api' 0 %}">
+        <aside class="admin-chat-sidebar" aria-label="Danh sách hội thoại">
+            <div class="admin-chat-search">
+                <label for="chatbot-search">Tìm hội thoại</label>
+                <input id="chatbot-search" class="admin-form-control" type="search" placeholder="Tên, email, session, tiêu đề, #ID…" autocomplete="off">
+                <div class="admin-chat-filters" role="group" aria-label="Lọc hội thoại">
+                    <button type="button" data-status="all" aria-pressed="true">Tất cả</button>
+                    <button type="button" data-status="registered" aria-pressed="false">Đã ĐN</button>
+                    <button type="button" data-status="guest" aria-pressed="false">Khách</button>
+                    <button type="button" data-status="blocked" aria-pressed="false">Guardrail</button>
+                </div>
+                <div class="admin-chat-list-toolbar"><span id="chatbot-list-count" aria-live="polite"></span><button type="button" id="chatbot-refresh" class="admin-chat-text-button">Tải lại</button></div>
+            </div>
+            <div id="chatbot-conv-list" class="admin-chat-conv-list" aria-busy="false">
+                <div id="chatbot-conv-items"></div>
+                <p id="chatbot-list-state" class="admin-chat-state" role="status"></p>
+                <button id="chatbot-list-retry" type="button" class="admin-chat-text-button" hidden>Thử lại</button>
+                <button id="chatbot-load-more" type="button" class="admin-chat-text-button" hidden>Tải thêm</button>
+                <div id="chatbot-scroll-sentinel" aria-hidden="true"></div>
+            </div>
+        </aside>
+        <section class="admin-chat-thread" aria-label="Chi tiết hội thoại" aria-busy="false">
+            <div class="admin-chat-thread-toolbar"><button id="chatbot-back" type="button" class="admin-chat-text-button">← Danh sách</button><span>Chỉ xem lịch sử</span></div>
+            <div id="chatbot-thread-header" class="admin-chat-thread-header"></div>
+            <p id="chatbot-thread-state" class="admin-chat-state" role="status"></p>
+            <div class="admin-chat-recovery"><button id="chatbot-detail-retry" type="button" class="admin-chat-text-button" hidden>Thử lại</button></div>
+            <div id="chatbot-thread-body" class="admin-chat-thread-body" tabindex="0" aria-label="Tin nhắn hội thoại"></div>
+        </section>
+    </div>
+</section>
+<noscript><p>Vui lòng bật JavaScript để xem và tìm kiếm hội thoại.</p></noscript>
+{{ chatbot_initial|json_script:'chatbot-initial-data' }}
+{% endblock %}
+
+{% block admin_extra_js %}<script src="{% static 'core/js/admin-chatbot.js' %}" defer></script>{% endblock %}

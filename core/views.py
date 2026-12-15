@@ -1,4 +1,4 @@
-from django.db.models import Count, Max, Sum, F
+from django.db.models import Avg, Count, Exists, Max, OuterRef, Subquery, Sum, F
 from django.db.models import Q
 from django.core.paginator import Paginator
 from django.contrib.auth import authenticate
@@ -6,14 +6,18 @@ from django.http import HttpResponse, JsonResponse
 from django.template.loader import render_to_string
 from django.utils import timezone
 from functools import wraps
+from bisect import bisect_left
 from django.shortcuts import get_object_or_404, redirect, render
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_GET, require_POST
+from django.views.decorators.cache import never_cache
+from django.urls import reverse
 import datetime
 import json
 
 from django.conf import settings
 
 from accounts.models import User
+from chatbot.models import ChatTurnLog, Conversation, Message
 from orders.models import Customer, Order, OrderItem
 from products.forms import AttributeGroupForm, AttributeValueForm, BrandForm, CategoryForm, ProductAdminForm
 from products.models import AttributeGroup, AttributeValue, Brand, Category, Product, ProductAttribute, ProductReview
@@ -60,6 +64,190 @@ def admin_required(view_func):
         return view_func(request, *args, **kwargs)
 
     return _wrapped_view
+
+def _query_chatbot_conversations(q='', status_filter='all'):
+    messages = Message.objects.filter(conversation_id=OuterRef('pk'))
+    visible = messages.filter(role__in=[Message.ROLE_USER, Message.ROLE_ASSISTANT])
+    logs = ChatTurnLog.objects.filter(conversation_id=OuterRef('pk'))
+    counts = visible.order_by().values('conversation_id').annotate(n=Count('id')).values('n')
+    qs = Conversation.objects.select_related('user').annotate(
+        has_messages=Exists(messages),
+        message_count=Subquery(counts),
+        has_blocked=Exists(logs.filter(status=ChatTurnLog.STATUS_BLOCKED)),
+        preview=Subquery(visible.order_by('-created_at', '-id').values('content')[:1]),
+    ).filter(has_messages=True)
+    if q:
+        lookup = (Q(user__name__icontains=q) | Q(user__email__icontains=q)
+                  | Q(session_id__icontains=q) | Q(title__icontains=q))
+        numeric_id = q.removeprefix('#')
+        if numeric_id.isascii() and numeric_id.isdigit() and len(numeric_id) <= 18:
+            lookup |= Q(pk=int(numeric_id))
+        qs = qs.filter(lookup)
+    if status_filter == 'registered':
+        qs = qs.filter(user__isnull=False)
+    elif status_filter == 'guest':
+        qs = qs.filter(user__isnull=True)
+    elif status_filter == 'blocked':
+        qs = qs.filter(has_blocked=True)
+    return qs.order_by('-updated_at', '-id')
+
+
+def _chatbot_list_params(request):
+    q = request.GET.get('q', '').strip()
+    status = request.GET.get('status', 'all')
+    if status not in {'all', 'registered', 'guest', 'blocked'}:
+        raise ValueError('Bộ lọc không hợp lệ.')
+    try:
+        offset = int(request.GET.get('offset', '0'))
+        limit = int(request.GET.get('limit', '20'))
+    except (ValueError, TypeError):
+        raise ValueError('offset và limit phải là số nguyên.')
+    if not 0 <= offset <= 2147483647 or not 1 <= limit <= 50:
+        raise ValueError('offset phải không âm; limit phải từ 1 đến 50.')
+    return q, status, offset, limit
+
+
+def _chatbot_owner(conversation):
+    user = conversation.user
+    return {
+        'name': (user.name or user.email) if user else 'Khách vãng lai',
+        'email': user.email if user else None,
+        'user_id': conversation.user_id,
+        'session_id': conversation.session_id or '',
+    }
+
+
+def _chatbot_list_data(q, status, offset, limit):
+    qs = _query_chatbot_conversations(q, status)
+    total = qs.count()
+    batch = list(qs[offset:offset + limit + 1])
+    items = [{
+        'id': conv.pk, 'title': conv.title, 'owner': _chatbot_owner(conv),
+        'updated_at': conv.updated_at.isoformat(),
+        'message_count': conv.message_count or 0, 'has_blocked': conv.has_blocked,
+        'preview': (conv.preview or '')[:180],
+        'detail_url': reverse('core:admin_chatbot_detail_api', args=[conv.pk]),
+    } for conv in batch[:limit]]
+    return {'items': items, 'has_more': len(batch) > limit,
+            'next_offset': offset + len(items), 'total': total}
+
+
+def _chatbot_log_data(log):
+    aliases = log.resolved_aliases if isinstance(log.resolved_aliases, dict) else {}
+    tools = [call for call in (log.tool_calls or []) if isinstance(call, dict)] if isinstance(log.tool_calls, list) else []
+    intent = aliases.get('_ml_purchase_intent')
+    return {
+        'id': log.pk, 'created_at': log.created_at.isoformat(),
+        'user_message': log.user_message, 'final_answer': log.final_answer,
+        'resolved_aliases': aliases, 'tool_calls': tools,
+        'loop_rounds': log.loop_rounds, 'latency_ms': log.latency_ms,
+        'prompt_tokens': log.prompt_tokens, 'completion_tokens': log.completion_tokens,
+        'status': log.status, 'provider': log.provider, 'model_name': log.model_name,
+        '_ml_purchase_intent': intent if isinstance(intent, dict) else None,
+        'fast_path': any(call.get('fast_path') is True for call in tools),
+    }
+
+
+def _chatbot_detail_data(conversation):
+    # There is no message FK on a log: only match unique, adjacent user/assistant
+    # pairs whose contents and time interval agree. Ambiguous logs stay separate.
+    messages = list(conversation.messages.filter(
+        role__in=[Message.ROLE_USER, Message.ROLE_ASSISTANT],
+    ).order_by('created_at', 'id'))
+    logs = list(conversation.turn_logs.order_by('created_at', 'id'))
+    logs_by_content = {}
+    for log in logs:
+        logs_by_content.setdefault((log.user_message, log.final_answer), []).append(log)
+    next_user_times = {}
+    next_user_time = None
+    for message in reversed(messages):
+        next_user_times[message.pk] = next_user_time
+        if message.role == Message.ROLE_USER:
+            next_user_time = message.created_at
+    candidates = {}
+    for index, message in enumerate(messages):
+        if message.role != Message.ROLE_ASSISTANT or index == 0:
+            continue
+        user_message = messages[index - 1]
+        if user_message.role != Message.ROLE_USER:
+            continue
+        matching = logs_by_content.get((user_message.content, message.content), [])
+        start = bisect_left(matching, message.created_at, key=lambda log: log.created_at)
+        end_time = next_user_times[message.pk]
+        end = bisect_left(matching, end_time, key=lambda log: log.created_at) if end_time else len(matching)
+        if end - start == 1:
+            candidates[message.pk] = matching[start]
+    use_count = {}
+    for log in candidates.values():
+        use_count[log.pk] = use_count.get(log.pk, 0) + 1
+    paired = {mid: log for mid, log in candidates.items() if use_count[log.pk] == 1}
+    used = {log.pk for log in paired.values()}
+    owner = _chatbot_owner(conversation)
+    customer_id = Customer.objects.filter(user_id=conversation.user_id).values_list('pk', flat=True).first() if conversation.user_id else None
+    owner['customer_url'] = reverse('core:admin_customer_detail', args=[customer_id]) if customer_id else None
+    return {
+        'id': conversation.pk, 'title': conversation.title, 'owner': owner,
+        'created_at': conversation.created_at.isoformat(),
+        'updated_at': conversation.updated_at.isoformat(),
+        'message_count': len(messages), 'turn_count': len(logs),
+        'messages': [{
+            'id': message.pk, 'role': message.role, 'content': message.content,
+            'created_at': message.created_at.isoformat(), 'products': message.products,
+            'comparison': message.comparison,
+            'ai_log': _chatbot_log_data(paired[message.pk]) if message.pk in paired else None,
+        } for message in messages],
+        'unmatched_logs': [_chatbot_log_data(log) for log in logs if log.pk not in used],
+    }
+
+
+@never_cache
+@admin_required
+@require_GET
+def admin_chatbot_list_api(request):
+    try:
+        params = _chatbot_list_params(request)
+    except ValueError as exc:
+        return JsonResponse({'error': str(exc)}, status=400)
+    return JsonResponse(_chatbot_list_data(*params))
+
+
+@never_cache
+@admin_required
+@require_GET
+def admin_chatbot_detail_api(request, conversation_id):
+    conversation = get_object_or_404(Conversation.objects.select_related('user'), pk=conversation_id)
+    return JsonResponse(_chatbot_detail_data(conversation))
+
+
+@never_cache
+@admin_required
+@require_GET
+def admin_chatbot_conversations(request):
+    try:
+        q, status, _, _ = _chatbot_list_params(request)
+        selected_id = int(request.GET['conv']) if 'conv' in request.GET else None
+        if selected_id is not None and not 1 <= selected_id <= 9223372036854775807:
+            raise ValueError('ID hội thoại không hợp lệ.')
+    except (ValueError, TypeError) as exc:
+        return JsonResponse({'error': str(exc)}, status=400)
+    initial_list = _chatbot_list_data(q, status, 0, 20)
+    if selected_id is None and initial_list['items']:
+        selected_id = initial_list['items'][0]['id']
+    selected = get_object_or_404(Conversation.objects.select_related('user'), pk=selected_id) if selected_id else None
+    eligible = _query_chatbot_conversations().values('pk')
+    stats = ChatTurnLog.objects.filter(conversation_id__in=eligible).aggregate(
+        total_turns=Count('id'), avg_latency_ms=Avg('latency_ms'),
+        blocked_turns=Count('id', filter=Q(status=ChatTurnLog.STATUS_BLOCKED)),
+    )
+    stats['total_conversations'] = eligible.count()
+    context = build_admin_base_context(active_panel='chatbot', page_title='Hội thoại Chatbot AI')
+    context.update({
+        'chatbot_stats': stats,
+        'chatbot_initial': {'listing': initial_list, 'detail': _chatbot_detail_data(selected) if selected else None,
+                            'q': q, 'status': status},
+    })
+    return render(request, 'core/admin/chatbot_conversations.html', context)
+
 
 def _get_showcase_category_ids(category):
     child_ids = list(category.children.values_list('id', flat=True))
