@@ -133,6 +133,8 @@ document.addEventListener("DOMContentLoaded", function () {
     function slugifyValue(value) {
         return value
             .toString()
+            .replace(/đ/g, "d")
+            .replace(/Đ/g, "D")
             .normalize("NFD")
             .replace(/[\u0300-\u036f]/g, "")
             .toLowerCase()

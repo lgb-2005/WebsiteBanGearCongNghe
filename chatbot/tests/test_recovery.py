@@ -77,4 +77,31 @@ class RecoveryTests(TestCase):
         payload = search_products(category_slug='chuot', brand_name='Razer', keyword='khong ton tai')
         self.assertFalse(payload['found'])
         self.assertEqual(payload['relaxation']['strategy'], 'fallback_top_rated')
+        self.assertFalse(payload['relaxation']['exact_match'])
         self.assertGreaterEqual(len(payload['relaxation']['ui_results']), 0)
+
+    def test_attribute_relaxation_drops_entire_group_with_multiple_values_and_keeps_keyword(self):
+        bluetooth = make_value(self.connectivity, value='Bluetooth', slug='bluetooth')
+        rf24 = make_value(self.connectivity, value='2.4GHz Wireless', slug='24ghz-wireless')
+        # Sản phẩm có tên 'AKKO Nest Black' nhưng chưa được gắn EAV ket-noi
+        nest = make_product(
+            category=self.mouse,
+            brand=self.brand,
+            name='Chuột không dây AKKO Nest Black',
+            slug='chuot-khong-day-akko-nest-black',
+            price='1590000',
+            stock=10,
+            rating='4.9',
+            attribute_values=[],
+        )
+        payload = search_products(
+            keyword='AKKO Nest Black',
+            category_slug='chuot',
+            attributes={'ket-noi': ['wireless', '24ghz-wireless', 'bluetooth']},
+        )
+        self.assertFalse(payload['found'])
+        self.assertEqual(payload['relaxation']['strategy'], 'attribute_relaxation')
+        self.assertFalse(payload['relaxation']['exact_match'])
+        self.assertIn('ket-noi', payload['relaxation']['dropped_groups'])
+        self.assertEqual(payload['relaxation']['results'][0]['slug'], nest.slug)
+

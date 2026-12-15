@@ -53,6 +53,13 @@ def _serialize_suggestions(products):
     }
 
 
+def _apply_keyword_filter(queryset, keyword):
+    if not keyword:
+        return queryset
+    from .catalog import _apply_keyword_search
+    return _apply_keyword_search(queryset, keyword)
+
+
 def _try_price_relaxation(keyword, category, brand_names, price_min, price_max, attributes, in_stock, sort_by, limit):
     if price_min is None and price_max is None:
         return None
@@ -77,16 +84,7 @@ def _try_price_relaxation(keyword, category, brand_names, price_min, price_max, 
         attributes=attributes,
         in_stock=in_stock,
     )
-
-    if keyword:
-        for token in keyword.split():
-            queryset = queryset.filter(
-                Q(name__icontains=token)
-                | Q(product_code__icontains=token)
-                | Q(brand__name__icontains=token)
-                | Q(description__icontains=token)
-                | Q(product_information__icontains=token)
-            )
+    queryset = _apply_keyword_filter(queryset, keyword)
 
     products = list(queryset.order_by('-rating', 'effective_price', 'name').with_related_data()[:limit])
     if not products:
@@ -94,42 +92,42 @@ def _try_price_relaxation(keyword, category, brand_names, price_min, price_max, 
 
     payload = _serialize_suggestions(products)
     payload.update({
+        'exact_match': False,
         'applied': applied,
         'dropped_filters': [],
+        'dropped_groups': [],
         'strategy': 'price_relaxation',
     })
     return payload
 
 
-def _attribute_usage_counts(attributes):
-    flattened = []
+def _group_usage_counts(attributes):
+    """Tính độ phổ biến theo từng group_slug (số sản phẩm có gắn group đó)."""
+    groups = []
     for group_slug, values in (attributes or {}).items():
-        for value_slug in values:
-            count = ProductAttribute.objects.filter(
-                attribute_value__group__slug=group_slug,
-                attribute_value__slug=value_slug,
-            ).count()
-            flattened.append((count, group_slug, value_slug))
-    return sorted(flattened, key=lambda item: (item[0], item[1], item[2]))
-
-
-def _drop_attribute(attributes, group_slug, value_slug):
-    cloned = {group: list(values) for group, values in (attributes or {}).items()}
-    current = [value for value in cloned.get(group_slug, []) if value != value_slug]
-    if current:
-        cloned[group_slug] = current
-    else:
-        cloned.pop(group_slug, None)
-    return cloned
+        val_list = [str(v).strip() for v in (values or []) if str(v).strip()]
+        if not val_list:
+            continue
+        count = ProductAttribute.objects.filter(
+            attribute_value__group__slug=group_slug,
+            attribute_value__slug__in=val_list,
+        ).values('product_id').distinct().count()
+        groups.append((count, group_slug, val_list))
+    return sorted(groups, key=lambda item: (item[0], item[1]))
 
 
 def _try_attribute_relaxation(keyword, category, brand_names, price_min, price_max, attributes, in_stock, limit):
+    if not attributes:
+        return None
+
     dropped_filters = []
+    dropped_groups = []
     current_attributes = {group: list(values) for group, values in (attributes or {}).items()}
 
-    for _count, group_slug, value_slug in _attribute_usage_counts(current_attributes)[:2]:
-        current_attributes = _drop_attribute(current_attributes, group_slug, value_slug)
-        dropped_filters.append(f'{group_slug}:{value_slug}')
+    for _count, group_slug, val_list in _group_usage_counts(current_attributes):
+        current_attributes.pop(group_slug, None)
+        dropped_groups.append(group_slug)
+        dropped_filters.extend(f'{group_slug}:{val}' for val in val_list)
 
         queryset = _apply_common_filters(
             _base_queryset(),
@@ -140,27 +138,55 @@ def _try_attribute_relaxation(keyword, category, brand_names, price_min, price_m
             attributes=current_attributes,
             in_stock=in_stock,
         )
-        if keyword:
-            for token in keyword.split():
-                queryset = queryset.filter(
-                    Q(name__icontains=token)
-                    | Q(product_code__icontains=token)
-                    | Q(brand__name__icontains=token)
-                    | Q(description__icontains=token)
-                    | Q(product_information__icontains=token)
-                )
+        queryset = _apply_keyword_filter(queryset, keyword)
 
         products = list(queryset.order_by('-rating', 'effective_price', 'name').with_related_data()[:limit])
         if products:
             payload = _serialize_suggestions(products)
             payload.update({
+                'exact_match': False,
                 'applied': [],
                 'dropped_filters': dropped_filters,
+                'dropped_groups': dropped_groups,
                 'strategy': 'attribute_relaxation',
             })
             return payload
 
     return None
+
+
+def _try_keyword_without_category(keyword, category, brand_names, price_min, price_max, attributes, in_stock, limit):
+    if not keyword or category is None:
+        return None
+
+    queryset = _apply_common_filters(
+        _base_queryset(),
+        category=None,
+        brand_names=brand_names,
+        price_min=price_min,
+        price_max=price_max,
+        attributes={},
+        in_stock=in_stock,
+    )
+    queryset = _apply_keyword_filter(queryset, keyword)
+    products = list(queryset.order_by('-rating', 'effective_price', 'name').with_related_data()[:limit])
+    if not products:
+        return None
+
+    dropped_filters = [f'category:{category.slug}']
+    for group_slug, values in (attributes or {}).items():
+        for val in values or []:
+            dropped_filters.append(f'{group_slug}:{val}')
+
+    payload = _serialize_suggestions(products)
+    payload.update({
+        'exact_match': False,
+        'applied': [f'drop_category:{category.slug}'],
+        'dropped_filters': dropped_filters,
+        'dropped_groups': list((attributes or {}).keys()),
+        'strategy': 'keyword_only_relaxation',
+    })
+    return payload
 
 
 def _try_parent_category(keyword, category, brand_names, price_min, price_max, attributes, in_stock, limit):
@@ -180,15 +206,7 @@ def _try_parent_category(keyword, category, brand_names, price_min, price_max, a
         attributes={},
         in_stock=in_stock,
     )
-    if keyword:
-        for token in keyword.split():
-            queryset = queryset.filter(
-                Q(name__icontains=token)
-                | Q(product_code__icontains=token)
-                | Q(brand__name__icontains=token)
-                | Q(description__icontains=token)
-                | Q(product_information__icontains=token)
-            )
+    queryset = _apply_keyword_filter(queryset, keyword)
 
     products = list(queryset.order_by('-rating', 'effective_price', 'name').with_related_data()[:limit])
     if not products:
@@ -196,14 +214,16 @@ def _try_parent_category(keyword, category, brand_names, price_min, price_max, a
 
     payload = _serialize_suggestions(products)
     payload.update({
+        'exact_match': False,
         'applied': [f'category:{category.slug}->{parent.slug}'],
         'dropped_filters': list(attributes.keys()),
+        'dropped_groups': list(attributes.keys()),
         'strategy': 'parent_category',
     })
     return payload
 
 
-def _fallback_products(category, brand_names, in_stock, limit):
+def _fallback_products(category, brand_names, in_stock, limit, keyword='', attributes=None):
     queryset = _base_queryset()
     if category is not None:
         queryset = queryset.filter(category=category)
@@ -215,16 +235,39 @@ def _fallback_products(category, brand_names, in_stock, limit):
     if in_stock:
         queryset = queryset.filter(stock__gt=0)
 
-    products = list(queryset.order_by('-rating', '-view_count', 'effective_price', 'name').with_related_data()[:limit])
+    products = []
+    if keyword:
+        from .catalog import _build_token_query, _tokenize_search_keyword
+        tokens = _tokenize_search_keyword(keyword)
+        for token in tokens:
+            if token.startswith('__'):
+                continue
+            candidate_qs = queryset.filter(_build_token_query(token))
+            products = list(
+                candidate_qs.order_by('-rating', '-view_count', 'effective_price', 'name')
+                .with_related_data()[:limit]
+            )
+            if products:
+                break
+
+    if not products:
+        products = list(queryset.order_by('-rating', '-view_count', 'effective_price', 'name').with_related_data()[:limit])
     if not products and category is not None:
         products = list(
             _base_queryset().filter(category=category).order_by('-rating', '-view_count', 'effective_price', 'name').with_related_data()[:limit]
         )
 
+    dropped_filters = []
+    for group_slug, values in (attributes or {}).items():
+        for val in values or []:
+            dropped_filters.append(f'{group_slug}:{val}')
+
     payload = _serialize_suggestions(products)
     payload.update({
+        'exact_match': False,
         'applied': [],
-        'dropped_filters': [],
+        'dropped_filters': dropped_filters,
+        'dropped_groups': list((attributes or {}).keys()),
         'strategy': 'fallback_top_rated',
     })
     return payload
@@ -236,13 +279,23 @@ def recover_no_results(keyword='', category=None, brand_names=None, price_min=No
     attributes = attributes or {}
     brand_names = brand_names or []
 
-    for strategy in (
-        lambda: _try_price_relaxation(keyword, category, brand_names, price_min, price_max, attributes, in_stock, sort_by, limit),
-        lambda: _try_attribute_relaxation(keyword, category, brand_names, price_min, price_max, attributes, in_stock, limit),
-        lambda: _try_parent_category(keyword, category, brand_names, price_min, price_max, attributes, in_stock, limit),
-    ):
+    if keyword:
+        strategies = (
+            lambda: _try_attribute_relaxation(keyword, category, brand_names, price_min, price_max, attributes, in_stock, limit),
+            lambda: _try_price_relaxation(keyword, category, brand_names, price_min, price_max, attributes, in_stock, sort_by, limit),
+            lambda: _try_keyword_without_category(keyword, category, brand_names, price_min, price_max, attributes, in_stock, limit),
+            lambda: _try_parent_category(keyword, category, brand_names, price_min, price_max, attributes, in_stock, limit),
+        )
+    else:
+        strategies = (
+            lambda: _try_price_relaxation(keyword, category, brand_names, price_min, price_max, attributes, in_stock, sort_by, limit),
+            lambda: _try_attribute_relaxation(keyword, category, brand_names, price_min, price_max, attributes, in_stock, limit),
+            lambda: _try_parent_category(keyword, category, brand_names, price_min, price_max, attributes, in_stock, limit),
+        )
+
+    for strategy in strategies:
         result = strategy()
         if result is not None:
             return result
 
-    return _fallback_products(category, brand_names, in_stock, limit)
+    return _fallback_products(category, brand_names, in_stock, limit, keyword=keyword, attributes=attributes)

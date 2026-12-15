@@ -12,6 +12,7 @@ from chatbot.intent.aliases import (
     USABLE_GROUPS,
 )
 from chatbot.intent.resolver import (
+    has_specific_product_signal,
     normalize,
     parse_price,
     resolve_aliases,
@@ -90,6 +91,12 @@ class ParsePriceTests(SimpleTestCase):
         self.assertEqual(parse_price('chuột dưới 1 củ rưỡi'), (None, 1_500_000))
         self.assertEqual(parse_price('không quá 800k'), (None, 800_000))
 
+    def test_model_number_after_co_is_not_a_price(self):
+        self.assertEqual(parse_price('Bên bạn có Tay Cầm EasySMX 9101 không'), (None, None))
+        self.assertEqual(parse_price('Bên bạn có bàn phím AKKO 5087 không'), (None, None))
+        self.assertEqual(parse_price('Có 2286H không shop'), (None, None))
+        self.assertEqual(parse_price('chuột khoảng 8000 dpi'), (None, None))
+
 
 class ResolveCategoryTests(SimpleTestCase):
     def test_keyboard(self):
@@ -138,13 +145,13 @@ class ResolveAttributeTests(SimpleTestCase):
         self.assertEqual(result['attributes']['chong-on'], ['co'])
 
     def test_symmetric_uses_mangled_slug(self):
-        """'Đối xứng' có slug thật là 'oi-xung' vì slugify xoá chữ Đ."""
+        """'Đối xứng' chuẩn hóa slug qua vn_slugify thành 'doi-xung'."""
         result = resolve_aliases('chuột đối xứng')
-        self.assertEqual(result['attributes']['form-chuot'], ['oi-xung'])
+        self.assertEqual(result['attributes']['form-chuot'], ['doi-xung'])
 
     def test_black_color_uses_mangled_slug(self):
         result = resolve_aliases('bàn phím màu đen')
-        self.assertEqual(result['attributes']['mau-sac'], ['en'])
+        self.assertEqual(result['attributes']['mau-sac'], ['den'])
 
     def test_in_ear(self):
         result = resolve_aliases('tai nghe nhét tai')
@@ -239,6 +246,65 @@ class ResolveCombinedTests(SimpleTestCase):
         self.assertEqual(result['category_slug'], 'chuot')
         self.assertIn('wireless', result['attributes']['ket-noi'])
         self.assertNotIn('usb', result['attributes']['ket-noi'])
+
+    def test_leading_co_mic_does_not_trigger_has_mic_attribute(self):
+        result1 = resolve_aliases('Bên bạn có Mic Razer Seiren X không?')
+        self.assertEqual(result1['category_slug'], 'microphone')
+        self.assertNotIn('microphone', result1['attributes'])
+        self.assertNotIn('has_mic', result1['matched'])
+        self.assertEqual(result1['brand_name'], ['Razer'])
+
+        result2 = resolve_aliases('Có Mic Razer Seiren X không?')
+        self.assertEqual(result2['category_slug'], 'microphone')
+        self.assertNotIn('microphone', result2['attributes'])
+
+    def test_leading_co_day_still_preserved(self):
+        result = resolve_aliases('Có dây dưới 500k')
+        self.assertIn('usb', result['attributes'].get('ket-noi', []))
+        self.assertEqual(result['price_max'], 500_000)
+
+    def test_specific_product_signal_detection(self):
+        specific_queries = [
+            'Bên bạn có Tai nghe không dây Razer Kraken V4 Pro không',
+            'Bên bạn có tai nghe không dây AKKO GH300 White không',
+            'Bên bạn có tai nghe không dây Logitech G325 LIGHTSPEED Black không',
+            'Bên bạn có tai nghe có dây TUF Gaming H1 Gen II Hatsune Miku không',
+            'Bên bạn có chuột AKKO Nest Black không',
+            'Bên bạn có chuột không dây AKKO Nest White không',
+            'Bên bạn có chuột HyperX Pulsefire Haste 2 Mini Wireless White không',
+            'Bên bạn có chuột gaming không dây Rapoo VT3 Pro Max White không',
+            'Bên bạn có chuột Logitech G502 Hero không',
+            'Bên bạn có Micro HyperX SoloCast White không',
+            'Bên bạn có Micro HyperX SoloCast không',
+            'Bên bạn có Microphone Razer Seiren V3 Chroma Black không',
+            'Bên bạn có Mic Razer Seiren X Microphone for PS4 không',
+            'Bên bạn có bàn phím Rapoo V501-87 không',
+            'Bên bạn có bàn phím không dây AKKO 3108RF V3 Glacier không',
+            'Bên bạn có bàn phím Keychron Q6M-M1 Carbon Black Red Switch không',
+            'Bên bạn có bàn phím gaming Logitech G512 X 75 TMR 8K White không',
+            'Bên bạn có Tay Cầm Flydigi VADER 4 PRO không',
+            'Bên bạn có Tay Cầm Aolion 2286H White Dual Hall Có Đèn RGB không',
+            'Bên bạn có Tay Cầm EasySMX 9101 Wireless Game Controller Black không',
+        ]
+        for query in specific_queries:
+            with self.subTest(query=query):
+                self.assertTrue(has_specific_product_signal(query), f'Should be True for: {query}')
+
+        general_queries = [
+            'tư vấn chuột dưới 1tr5',
+            'chuột không dây 8k dưới 1 triệu',
+            'chuột AKKO không dây màu trắng',
+            'bàn phím cơ RGB dưới 2 triệu',
+            'Bên bạn có micro màu trắng không?',
+            'Tìm tay cầm có đèn RGB dưới 700k',
+            'Chuột Logitech không dây dưới 500k',
+            'Tư vấn giúp mình tai nghe không dây dưới 2 triệu',
+            'tay cầm chơi PS5',
+            'tai nghe bluetooth 2.4ghz có jack 3.5mm',
+        ]
+        for query in general_queries:
+            with self.subTest(query=query):
+                self.assertFalse(has_specific_product_signal(query), f'Should be False for: {query}')
 
 
 class AliasIntegrityTests(SimpleTestCase):

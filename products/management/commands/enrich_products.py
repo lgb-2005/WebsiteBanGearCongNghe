@@ -8,9 +8,8 @@ import requests
 from bs4 import BeautifulSoup
 from django.core.management.base import BaseCommand
 from django.db import transaction
-from django.utils.text import slugify
 
-from products.models import Product, AttributeGroup, AttributeValue, ProductAttribute, Category
+from products.models import Product, AttributeGroup, AttributeValue, ProductAttribute, Category, vn_slugify as slugify
 
 
 CANONICAL_LABELS = {

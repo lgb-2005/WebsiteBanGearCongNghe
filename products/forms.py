@@ -1,11 +1,10 @@
 from django import forms
 from django.conf import settings
-from django.utils.text import slugify
 from django.db.models import Prefetch
 from decimal import Decimal, InvalidOperation
 
 import bleach
-from .models import AttributeGroup, AttributeValue, Brand, Category, Product, ProductAttribute, ProductImage, ProductReview
+from .models import AttributeGroup, AttributeValue, Brand, Category, Product, ProductAttribute, ProductImage, ProductReview, vn_slugify as slugify
 
 try:
     from django_ckeditor_5.widgets import CKEditor5Widget

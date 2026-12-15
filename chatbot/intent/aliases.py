@@ -91,9 +91,8 @@ ATTRIBUTE_ALIASES = {
         'attributes': {'form-chuot': ['ergonomic']},
     },
     'symmetric': {
-        # 'Đối xứng' -> slug 'oi-xung' (slugify xoá Đ)
         'keywords': ['doi xung', 'ambidextrous', 'hai tay'],
-        'attributes': {'form-chuot': ['oi-xung']},
+        'attributes': {'form-chuot': ['doi-xung']},
     },
     'haptic': {
         'keywords': ['co rung', 'haptic', 'phan hoi rung', 'rung tay'],
@@ -121,7 +120,7 @@ ATTRIBUTE_ALIASES = {
     },
     'color_black': {
         'keywords': ['mau den', 'black'],
-        'attributes': {'mau-sac': ['en']},
+        'attributes': {'mau-sac': ['den']},
     },
     'color_white': {
         'keywords': ['mau trang', 'white'],
@@ -133,7 +132,7 @@ ATTRIBUTE_ALIASES = {
     },
     'color_red': {
         'keywords': ['mau do'],
-        'attributes': {'mau-sac': ['o']},
+        'attributes': {'mau-sac': ['do']},
     },
     'platform_playstation': {
         'keywords': ['ps5', 'ps4', 'playstation'],

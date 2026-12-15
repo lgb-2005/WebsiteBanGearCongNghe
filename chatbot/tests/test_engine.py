@@ -329,7 +329,45 @@ def test_engine_fast_path_answers_in_single_llm_round(category, brand, product, 
     response = engine.process('tư vấn chuột dưới 1tr5', conversation, ctx)
 
     assert len(provider.calls) == 1
+    assert provider.calls[0]['tools']  # Luôn giữ TOOL_SCHEMAS ở Fast-Path
     assert response['meta']['loop_rounds'] == 1
     assert response['products']
     assert response['products'][0]['slug'] == 'chuot-test'
     assert 'chuot-test' in provider.calls[0]['messages'][-1].content
+    assert 'chủ động gọi lại search_products' in provider.calls[0]['messages'][-1].content
+
+
+@pytest.mark.django_db
+def test_fast_path_skipped_for_specific_product_queries(category, brand, product, ctx):
+    conversation = Conversation.objects.create(session_id='s14')
+    provider = MockProvider([
+        _search_response({'keyword': 'AKKO Nest Black', 'category_slug': 'chuot'}),
+        _text_response('Bên mình đang có sẵn mẫu Chuột AKKO Nest Black.'),
+    ])
+    engine = ChatEngine(provider=provider, enable_fast_path=True)
+    response = engine.process('Bên bạn có chuột AKKO Nest Black không', conversation, ctx)
+
+    # Fast-path phải bị tắt để nhường quyền cho LLM gọi search_products(keyword=...)
+    assert len(provider.calls) == 2
+    assert 'Hệ thống đã tìm kiếm sẵn' not in provider.calls[0]['messages'][-1].content
+    assert response['meta']['loop_rounds'] == 2
+
+
+@pytest.mark.django_db
+def test_fast_path_includes_brand_name_for_general_brand_filter(category, ctx):
+    akko = make_brand('AKKO')
+    razer = make_brand('Razer')
+    make_product(category=category, brand=akko, name='Chuột AKKO Trắng', slug='chuot-akko-trang', price='900000')
+    make_product(category=category, brand=razer, name='Chuột Razer Đen', slug='chuot-razer-den', price='900000')
+
+    conversation = Conversation.objects.create(session_id='s15')
+    provider = MockProvider([
+        _text_response('Mình gợi ý mẫu Chuột AKKO Trắng.'),
+    ])
+    engine = ChatEngine(provider=provider, enable_fast_path=True)
+    response = engine.process('chuột AKKO giá rẻ', conversation, ctx)
+
+    assert len(provider.calls) == 1
+    assert response['products']
+    assert [p['slug'] for p in response['products']] == ['chuot-akko-trang']
+

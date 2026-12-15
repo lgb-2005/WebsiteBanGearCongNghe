@@ -183,3 +183,25 @@ class CatalogToolTests(TestCase):
         self.assertFalse(result['found'])
         self.assertEqual([item['slug'] for item in result['ui_suggestions']], [matching.slug])
         self.assertEqual([item['slug'] for item in result['suggestions']], [matching.slug])
+
+    def test_search_bilingual_synonym_vietnamese_color_and_wireless(self):
+        akko = make_brand('AKKO')
+        nest_black = make_product(
+            category=self.mouse,
+            brand=akko,
+            name='Chuột không dây AKKO Nest Black',
+            slug='chuot-khong-day-akko-nest-black',
+            price='1590000',
+        )
+        res_vi = search_products(keyword='Chuột AKKO Nest Đen', category_slug='chuot')
+        self.assertTrue(res_vi['found'])
+        self.assertEqual(res_vi['results'][0]['slug'], nest_black.slug)
+
+        res_unaccented = search_products(keyword='Chuot AKKO Nest den', category_slug='chuot')
+        self.assertTrue(res_unaccented['found'])
+        self.assertEqual(res_unaccented['results'][0]['slug'], nest_black.slug)
+
+        res_en_wireless = search_products(keyword='Chuột Wireless AKKO Nest Black', category_slug='chuot')
+        self.assertTrue(res_en_wireless['found'])
+        self.assertEqual(res_en_wireless['results'][0]['slug'], nest_black.slug)
+

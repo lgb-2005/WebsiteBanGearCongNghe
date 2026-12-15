@@ -20,7 +20,63 @@ from .aliases import (
 logger = logging.getLogger(__name__)
 
 VALID_PAIRS_CACHE_KEY = 'chatbot:valid_attribute_pairs:v1'
+DISTINCTIVE_TOKENS_CACHE_KEY = 'chatbot:distinctive_product_tokens:v1'
+BRAND_MAP_CACHE_KEY = 'chatbot:brand_map:v1'
 VALID_PAIRS_CACHE_TTL = 3600
+
+_DEFAULT_BRAND_NAMES = (
+    'ACER', 'AKKO', 'Aolion', 'Asus', 'ATK', 'BigBig Won', 'DareU',
+    'E-Dra', 'EasySMX', 'Elgato', 'Flydigi', 'HyperX', 'Keychron',
+    'Logitech', 'MSI', 'NZXT', 'Rapoo', 'Razer', 'Sony',
+)
+
+_DEFAULT_DISTINCTIVE_TOKENS = frozenset({
+    '2286', '330', '353', '5087', '9101', 'ace', 'alpine', 'astro', 'azoth',
+    'barracuda', 'blackshark', 'boc', 'botany', 'camo', 'capsule', 'carbon', 'cestus',
+    'cetra', 'cloud', 'core', 'counter', 'dash', 'deathadder', 'direwolf',
+    'dualshock', 'extreme', 'flight', 'flipcast', 'gale', 'glacier',
+    'hammerhead', 'haste', 'hatsune', 'hero', 'hyperspeed', 'keris', 'kithara',
+    'kraken', 'lannesiana', 'lightspeed', 'lightsync', 'lord', 'magenta',
+    'mercury', 'miku', 'mlg', 'morph', 'mysteries', 'nest', 'niko', 'nimbus',
+    'origin', 'pelta', 'phantom', 'piano', 'predator', 'prunus', 'pulsefire',
+    'quadcast', 'quan', 'quartz', 'reaper', 'rog', 'scope', 'seiren', 'snow',
+    'solocast', 'storm', 'strike', 'strix', 'superlight', 'superstrike',
+    'tour', 'tuf', 'vader', 'verge', 'versa', 'viper', 'wave', 'world', 'wukong',
+})
+
+_EXTRA_GENERIC_PRODUCT_WORDS = frozenset({
+    'hall', 'effect', 'dual', 'pro', 'mini', 'max', 'ultra', 'lite', 'air', 'rgb',
+    'plus', 'edition', 'gen', 'ii', 'iii', 'se', 'tmr', 'he', 'wl', 'rf', 'nearlink',
+    'mode', 'tri', 'silent', 'comfort', 'signature', 'chinh', 'hang', 'bao', 'hanh',
+    'thang', 'cu', 'may', 'bh', 'cho', 'va', 'co', 'khong', 'day', 'mau',
+    'pc', 'laptop', 'steam', 'android', 'ios', 'windows', 'macos', 'switch', 'ps4', 'ps5',
+    'fo4', 'fc', 'online', 'ho', 'tro', 'da', 'nen', 'tang', 'choi', 'game', 'gaming',
+    'controller', 'headset', 'headphone', 'earphone', 'earbuds', 'mouse', 'keyboard', 'keycap',
+    'ban', 'phim', 'chuot', 'tai', 'nghe', 'micro', 'microphone', 'mic', 'tay', 'cam',
+    'den', 'trang', 'hong', 'do', 'xam', 'xanh', 'duong', 'la', 'tim', 'vang', 'bac', 'be', 'dam', 'ngoc',
+    'black', 'white', 'pink', 'red', 'gray', 'grey', 'blue', 'green', 'yellow', 'purple',
+    'orange', 'silver', 'gold', 'dark', 'pattern', 'gradient', 'for', 'nam', 'viet', 'open',
+    '100', '104', '108', '150', '200', '300', '400', '500', '600', '800',
+    '1000', '2000', '4000', '8000', '2024', '2025', '2026',
+})
+
+_LEADING_QUESTION_PREFIX_RE = re.compile(
+    r'^(?:(?:chao\s+shop|shop\s+oi|ad\s+oi|cho\s+(?:minh|toi|em)\s+hoi)\s*,?\s*)?'
+    r'(?:(?:ben\s+(?:ban|minh|shop)|shop\s+(?:minh|ban)?|cua\s+hang\s+(?:minh|ban)?|o\s+day)\s+)?'
+    r'(?:hien\s+|dang\s+)?(?:co\s+ban|co\s+san|co(?!\s+(?:day|rung|chan\s+de|mic\s+dam\s+thoai)\b))\s+'
+)
+
+_SPEC_UNIT_RE = re.compile(
+    r'^(?:\d+(?:k|tr|trieu|cu|m|mah|dpi|hz|khz|ghz|mode|lit|nghin|ngan|d|dong|vnd)'
+    r'|\d{1,3}(?:g|gr|h|gio|mm|cm|w|pin|nut|phim|sao|thang|nam)'
+    r'|\d+tr\d+|ps[45]|bt\d+|24ghz|35mm|type-c|usb\d*|fo4|fc\d*)$'
+)
+_DOTTED_SPEC_RE = re.compile(
+    r'(?<![0-9a-z])(?:2\.4\s*(?:ghz|g)|3\.5\s*mm|bt\s*\d+(?:\.\d+)?|usb\s*\d+(?:\.\d+)?|1:1)(?![0-9a-z])'
+)
+_ALPHANUM_MODEL_TOKEN_RE = re.compile(
+    r'(?<![0-9a-z])(?:[a-z]+\d+[a-z0-9-]*|\d+[a-z]+[a-z0-9-]*)(?![0-9a-z])'
+)
 
 # Khi cả hai alias trong cặp cùng match, chỉ giữ một (xem _resolve_conflicts).
 ALIAS_CONFLICTS = [
@@ -46,6 +102,14 @@ def normalize(text):
     text = ''.join(char for char in text if unicodedata.category(char) != 'Mn')
     text = unicodedata.normalize('NFC', text)
     return re.sub(r'\s+', ' ', text).strip()
+
+
+def _strip_leading_question_prefix(normalized_text):
+    """Cắt cụm hỏi dẫn nhập ở đầu câu ('bên bạn có...', 'shop có...', 'có bán...')
+    nhưng bảo toàn 'có dây', 'có rung', 'có chân đế' nếu đứng đầu câu."""
+    if not normalized_text:
+        return ''
+    return _LEADING_QUESTION_PREFIX_RE.sub('', normalized_text, count=1).strip()
 
 
 def _keyword_pattern(keyword):
@@ -107,8 +171,8 @@ def _normalize_shorthand_prices(normalized_text):
     return text
 
 # Không ai đặt ngân sách dưới mốc này; số nhỏ hơn mà không kèm đơn vị thì
-# gần như chắc chắn là DPI / số nút / số phím, không phải giá.
-_MIN_PLAUSIBLE_PRICE = 1000
+# gần như chắc chắn là DPI / số nút / số phím / mã model, không phải giá.
+_MIN_PLAUSIBLE_PRICE = 50_000
 
 _RANGE_RE = re.compile(
     r'(?:tu|khoang|trong khoang|gia)?\s*' + _AMOUNT +
@@ -121,7 +185,7 @@ _MIN_RE = re.compile(
     r'(?:tren|hon|cao hon|lon hon|>=?|tu)\s*' + _AMOUNT + r'(?:\s*tro len)?'
 )
 _AROUND_RE = re.compile(
-    r'(?:khoang|tam|co|chung|xap xi)\s*' + _AMOUNT
+    r'(?:khoang|tam|tam co|gia co|chung|xap xi)\s*' + _AMOUNT
 )
 
 
@@ -157,7 +221,7 @@ def _parse_amount(raw_number, unit):
 
 def parse_price(text):
     """Trích (price_min, price_max) từ câu tiếng Việt. Trả (None, None) nếu không rõ."""
-    normalized_text = normalize(text)
+    normalized_text = _strip_leading_question_prefix(normalize(text))
     if not normalized_text:
         return None, None
     normalized_text = _normalize_shorthand_prices(normalized_text)
@@ -274,11 +338,146 @@ def _match_sort(normalized_text):
     return best[2] if best else None
 
 
-def resolve_aliases(text):
-    """Tầng 1: suy ra filter từ luật cứng. Không gọi DB, không gọi LLM."""
-    normalized_text = normalize(text)
+def _load_brand_map():
+    """Trả list [(normalized_brand, canonical_brand_name), ...] sắp xếp dài -> ngắn."""
+    cached = cache.get(BRAND_MAP_CACHE_KEY)
+    if cached is not None:
+        return cached
 
-    attribute_matches = _resolve_conflicts(_match_attribute_aliases(normalized_text))
+    brand_names = list(_DEFAULT_BRAND_NAMES)
+    try:
+        from products.models import Brand
+        db_names = list(Brand.objects.values_list('name', flat=True))
+        if db_names:
+            seen_lower = {b.lower() for b in brand_names}
+            for name in db_names:
+                if name and name.lower() not in seen_lower:
+                    brand_names.append(name)
+                    seen_lower.add(name.lower())
+    except Exception:
+        pass
+
+    pairs = []
+    for name in brand_names:
+        norm_b = normalize(name)
+        if norm_b:
+            pairs.append((norm_b, name))
+    pairs.sort(key=lambda item: (-len(item[0]), item[0]))
+    cache.set(BRAND_MAP_CACHE_KEY, pairs, VALID_PAIRS_CACHE_TTL)
+    return pairs
+
+
+def _match_brands(normalized_text):
+    """Khớp tên thương hiệu theo biên từ (\b), ưu tiên tên dài trước."""
+    if not normalized_text:
+        return []
+    matched = []
+    seen_lower = set()
+    for norm_brand, canonical_name in _load_brand_map():
+        if _find(normalized_text, norm_brand, ignore_negated=True) is not None:
+            if canonical_name.lower() not in seen_lower:
+                matched.append(canonical_name)
+                seen_lower.add(canonical_name.lower())
+    return matched
+
+
+def _build_generic_product_words(brand_names=None):
+    """Tự động hợp nhất từ đơn từ toàn bộ alias dictionaries + Brand + từ tính năng chung."""
+    words = set(_EXTRA_GENERIC_PRODUCT_WORDS)
+    for kws in CATEGORY_ALIASES.values():
+        for kw in kws:
+            words.update(re.findall(r'[a-z0-9]+', normalize(kw)))
+    for spec in ATTRIBUTE_ALIASES.values():
+        for kw in spec['keywords']:
+            words.update(re.findall(r'[a-z0-9]+', normalize(kw)))
+    for kws in KEYWORD_ALIASES.values():
+        for kw in kws:
+            words.update(re.findall(r'[a-z0-9]+', normalize(kw)))
+    for kws in SORT_ALIASES.values():
+        for kw in kws:
+            words.update(re.findall(r'[a-z0-9]+', normalize(kw)))
+    for _norm_b, canonical_name in (brand_names or _load_brand_map()):
+        words.update(re.findall(r'[a-z0-9]+', normalize(canonical_name)))
+    return words
+
+
+def _load_distinctive_product_tokens():
+    """Trả set các token đặc trưng (tên dòng/mã model) của 134 sản phẩm trong RAM."""
+    cached = cache.get(DISTINCTIVE_TOKENS_CACHE_KEY)
+    if cached is not None:
+        return cached
+
+    tokens = set(_DEFAULT_DISTINCTIVE_TOKENS)
+    try:
+        from products.models import Product
+        db_names = list(
+            Product.objects.filter(is_active=True, deleted_at__isnull=True)
+            .values_list('name', flat=True)
+        )
+        if db_names:
+            generic_words = _build_generic_product_words()
+            db_tokens = set()
+            for name in db_names:
+                norm = normalize(name)
+                for tok in re.findall(r'[a-z0-9]+', norm):
+                    if tok in generic_words:
+                        continue
+                    if tok.isdigit():
+                        if 3 <= len(tok) <= 4:
+                            db_tokens.add(tok)
+                    elif not any(c.isdigit() for c in tok) and len(tok) >= 3:
+                        db_tokens.add(tok)
+            tokens |= db_tokens
+    except Exception:
+        pass
+
+    cache.set(DISTINCTIVE_TOKENS_CACHE_KEY, tokens, VALID_PAIRS_CACHE_TTL)
+    return tokens
+
+
+def has_specific_product_signal(raw_message: str, resolved_aliases: dict = None) -> bool:
+    """Phát hiện câu hỏi đang nhắm tới một tên/mã sản phẩm cụ thể (< 0.5ms)."""
+    norm_text = _strip_leading_question_prefix(normalize(raw_message))
+    if not norm_text:
+        return False
+
+    # 1. Chỉ xóa các span giá tiền khi câu thực sự có đề cập mức giá hợp lệ
+    cleaned = _normalize_shorthand_prices(norm_text)
+    price_min, price_max = parse_price(raw_message)
+    if price_min is not None or price_max is not None:
+        for price_re in (_RANGE_RE, _MAX_RE, _MIN_RE, _AROUND_RE):
+            cleaned = price_re.sub(' ', cleaned)
+
+    # 2. Xóa các cụm thông số kỹ thuật có dấu chấm ('2.4ghz', '3.5mm', 'bt5.3', '1:1')
+    cleaned = _DOTTED_SPEC_RE.sub(' ', cleaned)
+
+    # 3. Tín hiệu 1: Regex mã model chữ+số (loại trừ đuôi đơn vị thông số qua _SPEC_UNIT_RE)
+    for match in _ALPHANUM_MODEL_TOKEN_RE.finditer(cleaned):
+        token = match.group(0).strip('-')
+        if not token or _SPEC_UNIT_RE.match(token):
+            continue
+        return True
+
+    # 4. Tín hiệu 2: Đối chiếu tập distinctive_model_tokens của 134 sản phẩm trong RAM
+    distinctive_tokens = _load_distinctive_product_tokens()
+    for word in re.findall(r'[a-z0-9]+', cleaned):
+        if word in distinctive_tokens:
+            return True
+
+    return False
+
+
+def resolve_aliases(text):
+    """Tầng 1: suy ra filter từ luật cứng. Không gọi LLM."""
+    raw_normalized = normalize(text)
+    cleaned_normalized = _strip_leading_question_prefix(raw_normalized)
+
+    category_slug = _match_category(cleaned_normalized) or _match_category(raw_normalized)
+    attribute_matches = _resolve_conflicts(_match_attribute_aliases(cleaned_normalized))
+
+    # Không bao giờ gắn has_mic ('microphone': ['co']) khi danh mục chính là 'microphone'
+    if category_slug == 'microphone':
+        attribute_matches.pop('has_mic', None)
 
     attributes = {}
     for alias_key in attribute_matches:
@@ -289,16 +488,19 @@ def resolve_aliases(text):
                     bucket.append(value_slug)
 
     price_min, price_max = parse_price(text)
+    brand_names = _match_brands(cleaned_normalized)
 
-    return {
-        'category_slug': _match_category(normalized_text),
+    result = {
+        'category_slug': category_slug,
+        'brand_name': brand_names,
         'attributes': attributes,
-        'keywords': _match_keywords(normalized_text),
-        'sort_by': _match_sort(normalized_text),
+        'keywords': _match_keywords(cleaned_normalized),
+        'sort_by': _match_sort(cleaned_normalized),
         'price_min': price_min,
         'price_max': price_max,
         'matched': sorted(attribute_matches.keys()),
     }
+    return result
 
 
 # --- Validate ngược với DB ----------------------------------------------------
@@ -397,6 +599,10 @@ def normalize_sort_by(sort_by):
     return 'relevance'
 
 
-def invalidate_filter_caches():
-    """Gọi khi dữ liệu thuộc tính thay đổi (dùng trong test hoặc signal)."""
-    cache.delete(VALID_PAIRS_CACHE_KEY)
+def invalidate_filter_caches(*args, **kwargs):
+    """Gọi khi dữ liệu thuộc tính / sản phẩm / thương hiệu thay đổi (dùng trong test hoặc signal)."""
+    cache.delete_many([
+        VALID_PAIRS_CACHE_KEY,
+        DISTINCTIVE_TOKENS_CACHE_KEY,
+        BRAND_MAP_CACHE_KEY,
+    ])

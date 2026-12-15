@@ -141,6 +141,10 @@ _RAW_PRODUCT_PATH_RE = re.compile(
     r'(?<!\()(?<!\[)(?:https?://[^/\s]+)?/products/([a-zA-Z0-9_-]+)/?'
 )
 _HISTORY_SLUG_RE = re.compile(r'\(slug:\s*([a-zA-Z0-9_-]+)\)')
+_SYSTEM_CONTEXT_NOTE_RE = re.compile(
+    r'\s*\[Ngữ cảnh hệ thống\s*-[^\]]*\]',
+    re.IGNORECASE,
+)
 
 
 def has_product_signal(resolved_aliases: dict = None, page_context: dict = None, raw_message: str = '') -> bool:
@@ -292,7 +296,11 @@ def sanitize_output(final_text: str, valid_slugs: set = None) -> tuple[str, dict
             'removed_slugs': [],
         }
 
-    # 1. Che các định danh kỹ thuật nội bộ nếu bị lộ
+    # 1. Cắt bỏ dòng ghi chú [Ngữ cảnh hệ thống - ...] nếu LLM vô tình nhại lại từ lịch sử
+    text, note_count = _SYSTEM_CONTEXT_NOTE_RE.subn('', text)
+    leaks_redacted += note_count
+
+    # 2. Che các định danh kỹ thuật nội bộ nếu bị lộ
     for pattern, replacement in _INTERNAL_LEAK_PATTERNS:
         text, count = pattern.subn(replacement, text)
         leaks_redacted += count

@@ -9,7 +9,7 @@ from django.conf import settings
 
 from chatbot.context import ChatContext
 from chatbot.guardrails import check_input_guardrail, collect_valid_slugs, sanitize_output
-from chatbot.intent.resolver import normalize, resolve_aliases
+from chatbot.intent.resolver import has_specific_product_signal, normalize, resolve_aliases
 from chatbot.models import ChatTurnLog, Conversation, Message
 from chatbot.prompts import build_forced_search_message, build_system_prompt
 from chatbot.providers import GeminiProvider, LLMMessage, LLMProvider
@@ -63,7 +63,7 @@ class ChatEngine:
                 if isinstance(prod, dict) and prod.get('slug'):
                     name = prod.get('name') or prod['slug']
                     items.append(f"#{idx} {name} (slug: {prod['slug']})")
-            if items:
+            if items and '[Ngữ cảnh hệ thống' not in content:
                 note = '[Ngữ cảnh hệ thống - Sản phẩm đã gợi ý ở lượt này: ' + '; '.join(items) + ']'
                 content = f'{content}\n{note}' if content else note
         return content
@@ -188,12 +188,15 @@ class ChatEngine:
     def _can_fast_path_search(cls, raw_message: str, resolved_aliases: dict) -> bool:
         if not resolved_aliases or not resolved_aliases.get('category_slug'):
             return False
+        if has_specific_product_signal(raw_message, resolved_aliases):
+            return False
         has_criteria = (
             resolved_aliases.get('price_min') is not None
             or resolved_aliases.get('price_max') is not None
             or bool(resolved_aliases.get('attributes'))
             or bool(resolved_aliases.get('keywords'))
             or bool(resolved_aliases.get('sort_by'))
+            or bool(resolved_aliases.get('brand_name'))
         )
         if not has_criteria:
             return False
@@ -208,6 +211,8 @@ class ChatEngine:
             'category_slug': resolved_aliases['category_slug'],
             'limit': 5,
         }
+        if resolved_aliases.get('brand_name'):
+            args['brand_name'] = resolved_aliases['brand_name']
         if resolved_aliases.get('keywords'):
             args['keyword'] = ' '.join(resolved_aliases['keywords'])
         if resolved_aliases.get('price_min') is not None:
@@ -226,8 +231,10 @@ class ChatEngine:
             lines.append(build_forced_search_message())
         if fast_path_payload is not None:
             lines.append(
-                '[Hệ thống đã tìm kiếm sẵn danh sách sản phẩm khớp nhu cầu từ DB dưới đây. '
-                'Hãy tư vấn ngay dựa trên dữ liệu này mà KHÔNG cần gọi lại tool search_products:]\n'
+                '[Hệ thống đã tìm kiếm sẵn danh sách sản phẩm theo bộ lọc cơ bản từ DB dưới đây. '
+                'Nếu danh sách này đã đáp ứng đúng câu hỏi tư vấn chung của khách, hãy tư vấn ngay dựa trên dữ liệu này. '
+                'Tuy nhiên, nếu danh sách tìm sẵn KHÔNG chứa đúng tên/mã sản phẩm cụ thể mà khách đang hỏi, '
+                'hãy chủ động gọi lại search_products(keyword=...) hoặc get_product_detail(...) để tra cứu chính xác:]\n'
                 + json.dumps(fast_path_payload, ensure_ascii=False, default=str)
             )
         # Alias gợi ý đã nằm trong system prompt, không cần nhồi vào user message.

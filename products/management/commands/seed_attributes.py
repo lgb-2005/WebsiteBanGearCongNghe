@@ -1,8 +1,7 @@
 from django.core.management.base import BaseCommand
 from django.db import transaction
-from django.utils.text import slugify
 
-from products.models import AttributeGroup, AttributeValue, Category
+from products.models import AttributeGroup, AttributeValue, Category, vn_slugify as slugify
 
 
 ATTRIBUTE_SEED_DATA = {

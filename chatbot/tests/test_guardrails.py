@@ -123,6 +123,16 @@ class GuardrailUnitTests(TestCase):
         self.assertEqual(meta['sanitized_links'], 2)
         self.assertEqual(meta['removed_slugs'], ['chuot-ao-khong-ton-tai-999', 'link-rac-404'])
 
+    def test_layer_3_sanitize_output_strips_echoed_system_context_note(self):
+        raw_answer = (
+            'Mẫu chuột này rất đáng mua bạn nhé.\n'
+            '[Ngữ cảnh hệ thống - Sản phẩm đã gợi ý ở lượt này: #1 Chuột không dây AKKO Nest Black (slug: chuot-khong-day-akko-nest-black)]'
+        )
+        cleaned, meta = sanitize_output(raw_answer, valid_slugs={'chuot-khong-day-akko-nest-black'})
+        self.assertEqual(cleaned, 'Mẫu chuột này rất đáng mua bạn nhé.')
+        self.assertNotIn('[Ngữ cảnh hệ thống', cleaned)
+        self.assertGreaterEqual(meta['leaks_redacted'], 1)
+
 
 class GuardrailEngineIntegrationTests(TestCase):
     def setUp(self):

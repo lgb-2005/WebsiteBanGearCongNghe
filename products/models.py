@@ -3,10 +3,20 @@ import string
 from django.utils import timezone
 from django.db import models
 from django.db.models import Prefetch
-from django.utils.text import slugify
+from django.utils.text import slugify as django_slugify
 from django.db.models import Q
 from core.models import BaseModel
 from accounts.models import User
+
+
+def vn_slugify(value):
+    if not value:
+        return ''
+    text = str(value).replace('đ', 'd').replace('Đ', 'D')
+    return django_slugify(text)
+
+
+slugify = vn_slugify
 
 
 def generate_product_code():
