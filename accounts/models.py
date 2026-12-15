@@ -1,5 +1,6 @@
 from django.contrib.auth.models import AbstractUser, BaseUserManager
 from django.db import models
+import uuid
 
 
 class CustomUserManager(BaseUserManager):
@@ -108,3 +109,22 @@ class User(AbstractUser):
             for part in parts
             if part
         )
+
+
+class PasswordResetChallenge(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.OneToOneField(User, on_delete=models.CASCADE)
+    email = models.EmailField()
+    otp_hash = models.CharField(max_length=128)
+    password_hash = models.CharField(max_length=128)
+    expires_at = models.DateTimeField()
+    attempts = models.PositiveSmallIntegerField(default=0)
+    verified_at = models.DateTimeField(null=True, blank=True)
+
+
+class PasswordResetThrottle(models.Model):
+    # Store only a digest of the email/IP used to limit requests across workers.
+    key = models.CharField(max_length=64, primary_key=True)
+    window_start = models.DateTimeField()
+    last_sent_at = models.DateTimeField()
+    count = models.PositiveIntegerField(default=0)

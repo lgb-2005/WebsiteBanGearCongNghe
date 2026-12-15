@@ -230,12 +230,14 @@ RICH_TEXT_ALLOWED_PROTOCOLS = ['http', 'https', 'mailto']
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 # Email configuration
+EMAIL_TIMEOUT = 15
 BREVO_API_KEY = os.environ.get('BREVO_API_KEY', '').strip()
 
 if BREVO_API_KEY:
     EMAIL_BACKEND = 'anymail.backends.brevo.EmailBackend'
     ANYMAIL = {
         'BREVO_API_KEY': BREVO_API_KEY,
+        'REQUESTS_TIMEOUT': 15,
     }
 else:
     EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'

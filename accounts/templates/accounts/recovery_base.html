@@ -1,0 +1,28 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}Quên mật khẩu - TechGear{% endblock %}
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'accounts/css/login.css' %}">
+<link rel="stylesheet" href="{% static 'accounts/css/password_reset.css' %}">
+{% endblock %}
+{% block content %}
+<div class="login-page recovery-page">
+    <div class="login-container">
+        <div class="login-layout">
+            <div class="login-intro-panel">
+                <span class="login-badge">TechGear Members</span>
+                <h1 class="login-main-title">Lấy lại quyền truy cập</h1>
+                <p class="login-subtitle">Khôi phục mật khẩu bằng email đã đăng ký để tiếp tục mua sắm và quản lý tài khoản của bạn.</p>
+                <ol class="recovery-steps" aria-label="Các bước khôi phục mật khẩu">
+                    <li {% if stage == 'email' %}aria-current="step"{% endif %}><span>1</span><div><strong>Nhập email</strong><p>Nhận mã xác nhận qua email tài khoản.</p></div></li>
+                    <li {% if stage == 'otp' %}aria-current="step"{% endif %}><span>2</span><div><strong>Xác thực OTP</strong><p>Nhập mã gồm 6 chữ số trong email.</p></div></li>
+                    <li {% if stage == 'reset' %}aria-current="step"{% endif %}><span>3</span><div><strong>Đặt mật khẩu mới</strong><p>Tạo mật khẩu an toàn cho tài khoản.</p></div></li>
+                </ol>
+            </div>
+            <div class="login-form-panel">
+                {% block recovery_content %}{% endblock %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
