@@ -1,4 +1,6 @@
 from datetime import timedelta
+from decimal import Decimal
+from io import BytesIO
 import json
 import os
 import re
@@ -8,11 +10,21 @@ from unittest.mock import patch
 from django.conf import settings
 from django.contrib.auth import SESSION_KEY
 from django.core import mail
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
+from PIL import Image
 from requests import Response
 
+from accounts.forms import ChangePasswordForm, RegisterForm, UpdateProfileForm
+from accounts.views import (
+    format_currency,
+    get_order_status_badge,
+    translate_error_message,
+)
+from orders.models import Customer, Order, OrderItem
+from products.models import Brand, Category, Favorite, Product
 from . import password_reset as recovery
 from .models import PasswordResetChallenge, PasswordResetThrottle, User
 
@@ -333,3 +345,213 @@ class BrevoPasswordResetTests(TestCase):
                 self.assertEqual(config['EMAIL_TIMEOUT'], 15)
                 if key:
                     self.assertEqual(config['ANYMAIL']['REQUESTS_TIMEOUT'], 15)
+
+
+def _create_image_bytes(mode='RGBA', size=(500, 300), fmt='PNG'):
+    buf = BytesIO()
+    img = Image.new(mode, size, color=(255, 0, 0))
+    img.save(buf, format=fmt)
+    buf.seek(0)
+    return buf.read()
+
+
+class AccountsModelsFormsAndViewsTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            email='acc@example.com',
+            password='StrongPassword123!',
+            name='Account User',
+            phone='0901112222',
+            street_address='10 Đường A',
+            ward_name='Phường B',
+            province_name='TP.HCM',
+        )
+        self.admin = User.objects.create_superuser(
+            email='admin@example.com',
+            password='AdminPassword123!',
+            name='Admin User',
+        )
+
+    def test_custom_user_manager_and_properties(self):
+        with self.assertRaises(ValueError):
+            User.objects.create_user(email='', password='123')
+        with self.assertRaises(ValueError):
+            User.objects.create_superuser(email='s1@example.com', password='123', is_staff=False)
+        with self.assertRaises(ValueError):
+            User.objects.create_superuser(email='s2@example.com', password='123', is_superuser=False)
+
+        self.assertEqual(str(self.user), 'acc@example.com')
+        self.assertEqual(self.user.full_address, '10 Đường A, Phường B, TP.HCM')
+
+    def test_helper_functions(self):
+        self.assertEqual(translate_error_message('This field is required.'), 'Vui lòng nhập trường này.')
+        self.assertEqual(
+            translate_error_message('This password is too short. It must contain at least 8 characters.'),
+            'Mật khẩu quá ngắn. Vui lòng nhập ít nhất 8 ký tự.',
+        )
+        self.assertEqual(
+            translate_error_message('This password is too short. It must contain at least characters.'),
+            'Mật khẩu quá ngắn.',
+        )
+        self.assertEqual(
+            translate_error_message('The password is too similar to the email.'),
+            'Mật khẩu quá giống với thông tin cá nhân của bạn.',
+        )
+        self.assertEqual(translate_error_message('Custom msg'), 'Custom msg')
+
+        self.assertEqual(format_currency(None), '0đ')
+        self.assertEqual(format_currency('invalid'), '0đ')
+        self.assertEqual(format_currency(120000), '120.000đ')
+        self.assertEqual(get_order_status_badge('unknown')['class_name'], 'status-pending')
+
+    def test_register_form_and_view(self):
+        res_get = self.client.get(reverse('accounts:register'))
+        self.assertEqual(res_get.status_code, 200)
+
+        # Duplicate email & phone & mismatched password
+        bad_form = RegisterForm(data={
+            'name': 'Dup',
+            'email': 'acc@example.com',
+            'phone': '0901112222',
+            'password1': 'Pass123456!',
+            'password2': 'Mismatch123!',
+        })
+        self.assertFalse(bad_form.is_valid())
+
+        res_bad = self.client.post(reverse('accounts:register'), {
+            'name': 'New User',
+            'email': 'acc@example.com',
+            'password1': '123',
+            'password2': '456',
+        })
+        self.assertEqual(res_bad.status_code, 400)
+
+        res_ok = self.client.post(reverse('accounts:register'), {
+            'name': 'New Registered',
+            'email': 'newreg@example.com',
+            'phone': '0909998888',
+            'province_code': '79',
+            'province_name': 'TP.HCM',
+            'ward_code': '01',
+            'ward_name': 'Phường 1',
+            'street_address': '99 Đường Mới',
+            'password1': 'ComplexPass987!',
+            'password2': 'ComplexPass987!',
+        })
+        self.assertEqual(res_ok.status_code, 200)
+        self.assertTrue(res_ok.json()['success'])
+
+    def test_login_and_logout_views(self):
+        self.assertEqual(self.client.get(reverse('accounts:login')).status_code, 200)
+
+        # Wrong credentials
+        res_wrong = self.client.post(reverse('accounts:login'), {'email': 'acc@example.com', 'password': 'wrong'})
+        self.assertEqual(res_wrong.status_code, 400)
+
+        # Staff user blocked on customer login
+        res_staff = self.client.post(reverse('accounts:login'), {'email': 'admin@example.com', 'password': 'AdminPassword123!'})
+        self.assertEqual(res_staff.status_code, 403)
+
+        # Locked user
+        locked = User.objects.create_user(email='locked@example.com', password='LockedPassword123!', name='Locked', is_active=False)
+        res_locked = self.client.post(reverse('accounts:login'), {'email': 'locked@example.com', 'password': 'LockedPassword123!'})
+        self.assertEqual(res_locked.status_code, 403)
+
+        # Valid login
+        res_ok = self.client.post(reverse('accounts:login'), {'email': 'acc@example.com', 'password': 'StrongPassword123!'})
+        self.assertEqual(res_ok.status_code, 200)
+
+        # Logout AJAX & admin
+        res_logout_ajax = self.client.get(reverse('accounts:logout'), HTTP_X_REQUESTED_WITH='XMLHttpRequest')
+        self.assertEqual(res_logout_ajax.status_code, 200)
+
+        self.client.force_login(self.admin)
+        res_logout_admin = self.client.get(reverse('accounts:logout'))
+        self.assertEqual(res_logout_admin.status_code, 302)
+
+    def test_profile_update_and_change_password(self):
+        self.client.force_login(self.user)
+
+        cat = Category.objects.create(name='Tai nghe', slug='tai-nghe')
+        brand = Brand.objects.create(name='Sony')
+        prod = Product.objects.create(
+            name='Sony WH',
+            slug='sony-wh',
+            category=cat,
+            brand=brand,
+            price=Decimal('2000000'),
+            discount_price=Decimal('1500000'),
+            stock=5,
+        )
+        Favorite.objects.create(user=self.user, product=prod)
+        cust = Customer.objects.create(user=self.user, full_name=self.user.name, email=self.user.email)
+        order = Order.objects.create(
+            order_code='DHPROF01',
+            customer=cust,
+            receiver_name='Acc',
+            receiver_phone='0901112222',
+            shipping_address='HCM',
+            total_price=Decimal('1500000'),
+            payment_method='cod',
+            status='completed',
+        )
+        OrderItem.objects.create(order=order, product=prod, quantity=1, price=Decimal('1500000'))
+
+        res_prof = self.client.get(reverse('accounts:profile'), {'search': 'DHPROF', 'status': 'completed', 'fav_page': 'invalid', 'order_page': 'invalid'})
+        self.assertEqual(res_prof.status_code, 200)
+
+        res_prof2 = self.client.get(reverse('accounts:profile'), {'status': 'incomplete'})
+        self.assertEqual(res_prof2.status_code, 200)
+
+        res_edit = self.client.get(reverse('accounts:profile_edit'))
+        self.assertEqual(res_edit.status_code, 501)
+
+        # UpdateProfileForm validation cases
+        other = User.objects.create_user(email='other@example.com', password='pw', name='Other', phone='0903334444')
+        f_dup = UpdateProfileForm(data={'name': 'A', 'email': 'other@example.com', 'phone': '0903334444'}, instance=self.user)
+        self.assertFalse(f_dup.is_valid())
+
+        f_empty = UpdateProfileForm(data={'name': 'A', 'email': '', 'phone': ''}, instance=self.user)
+        self.assertFalse(f_empty.is_valid())
+
+        bad_file = SimpleUploadedFile('bad.txt', b'not an image', content_type='text/plain')
+        f_bad_img = UpdateProfileForm(
+            data={'name': 'A', 'email': 'acc@example.com', 'phone': '0901112222'},
+            files={'avatar': bad_file},
+            instance=self.user,
+        )
+        self.assertFalse(f_bad_img.is_valid())
+
+        valid_avatar = SimpleUploadedFile('avatar.png', _create_image_bytes(mode='RGBA'), content_type='image/png')
+        res_upd = self.client.post(
+            reverse('accounts:update_profile'),
+            {
+                'name': 'Updated Name',
+                'email': 'acc@example.com',
+                'phone': '0901112222',
+                'avatar': valid_avatar,
+            },
+        )
+        self.assertTrue(res_upd.json()['success'])
+
+        res_upd_invalid = self.client.post(reverse('accounts:update_profile'), {'name': '', 'email': '', 'phone': ''})
+        self.assertFalse(res_upd_invalid.json()['success'])
+
+        # Change password
+        res_pw_mismatch = self.client.post(
+            reverse('accounts:change_password'),
+            {'old_password': 'StrongPassword123!', 'new_password': 'New1!', 'confirm_password': 'New2!'},
+        )
+        self.assertFalse(res_pw_mismatch.json()['success'])
+
+        res_pw_wrong_old = self.client.post(
+            reverse('accounts:change_password'),
+            {'old_password': 'WrongOldPassword', 'new_password': 'NewPassword123!', 'confirm_password': 'NewPassword123!'},
+        )
+        self.assertFalse(res_pw_wrong_old.json()['success'])
+
+        res_pw_ok = self.client.post(
+            reverse('accounts:change_password'),
+            {'old_password': 'StrongPassword123!', 'new_password': 'NewPassword123!', 'confirm_password': 'NewPassword123!'},
+        )
+        self.assertTrue(res_pw_ok.json()['success'])

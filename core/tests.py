@@ -1,15 +1,33 @@
+from datetime import timedelta
+from decimal import Decimal
+from io import BytesIO
 from unittest.mock import patch
 
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection
 from django.test import Client, TestCase
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
+from PIL import Image
 
 from accounts.models import User
 from chatbot.models import ChatTurnLog, Conversation, Message
-from orders.models import Customer
+from core.forms import BannerForm
+from core.models import Banner
+from core.services import get_active_banners, get_active_hero_banners
+from core.templatetags.core_filters import vnd
 from core.views import ADMIN_SESSION_KEY, _chatbot_detail_data, _chatbot_list_data
+from orders.models import Customer, Order, OrderItem
+from products.models import (
+    AttributeGroup,
+    AttributeValue,
+    Brand,
+    Category,
+    Product,
+    ProductAttribute,
+    ProductReview,
+)
 
 
 class AdminChatbotHistoryTests(TestCase):
@@ -250,3 +268,307 @@ class AdminChatbotHistoryTests(TestCase):
         self.assertEqual(response.context['chatbot_initial']['detail']['id'], self.guest.pk)
         self.assertContains(response, 'Hội thoại Chatbot')
         self.assertContains(response, 'admin-chatbot.js')
+
+
+def _banner_file():
+    buf = BytesIO()
+    Image.new('RGB', (100, 50), color=(0, 128, 255)).save(buf, format='JPEG')
+    buf.seek(0)
+    return SimpleUploadedFile('banner.jpg', buf.read(), content_type='image/jpeg')
+
+
+class CoreFormsServicesAndAdminViewsTests(TestCase):
+    def setUp(self):
+        self.admin = User.objects.create_superuser(
+            email='coreadmin@example.com',
+            password='AdminPassword123!',
+            name='Core Admin',
+        )
+        self.customer_user = User.objects.create_user(
+            email='coreuser@example.com',
+            password='UserPassword123!',
+            name='Core User',
+            phone='0905556666',
+        )
+        self.cat = Category.objects.create(name='Bàn phím', slug='ban-phim')
+        self.brand = Brand.objects.create(name='Akko')
+        self.group = AttributeGroup.objects.create(
+            name='Switch',
+            slug='switch',
+            filter_type='checkbox',
+            data_type='text',
+        )
+        self.group.categories.add(self.cat)
+        self.val = AttributeValue.objects.create(group=self.group, value='Linear', slug='linear')
+
+        self.product = Product.objects.create(
+            name='Akko 3098B',
+            slug='akko-3098b',
+            category=self.cat,
+            brand=self.brand,
+            price=Decimal('2000000'),
+            discount_price=Decimal('1800000'),
+            stock=8,
+            image_url='https://example.com/kb.jpg',
+        )
+        ProductAttribute.objects.create(product=self.product, attribute_value=self.val)
+
+        self.cust = Customer.objects.create(
+            user=self.customer_user,
+            full_name='Core User',
+            email='coreuser@example.com',
+            phone='0905556666',
+        )
+        self.order = Order.objects.create(
+            order_code='DHCORE01',
+            customer=self.cust,
+            receiver_name='Core User',
+            receiver_phone='0905556666',
+            receiver_email='coreuser@example.com',
+            shipping_address='HCM',
+            total_price=Decimal('1800000'),
+            payment_method='cod',
+            payment_status='pending',
+            status='pending',
+        )
+        OrderItem.objects.create(order=self.order, product=self.product, quantity=1, price=Decimal('1800000'))
+        self.review = ProductReview.objects.create(
+            user=self.customer_user,
+            product=self.product,
+            rating=5,
+            comment='Bàn phím gõ êm',
+            is_visible=True,
+        )
+
+    def _login_admin_session(self):
+        session = self.client.session
+        session[ADMIN_SESSION_KEY] = self.admin.pk
+        session.save()
+
+    def test_core_filters_forms_services_and_public_views(self):
+        self.assertEqual(vnd(None), '')
+        self.assertEqual(vnd('bad'), '')
+        self.assertEqual(vnd(500000), '500.000 đ')
+
+        now = timezone.now()
+        f_no_img = BannerForm(data={'position': Banner.POSITION_HERO, 'display_order': 0})
+        self.assertFalse(f_no_img.is_valid())
+
+        f_bad_dates = BannerForm(
+            data={
+                'position': Banner.POSITION_HERO,
+                'display_order': -1,
+                'start_at': (now + timedelta(days=2)).strftime('%Y-%m-%dT%H:%M'),
+                'end_at': now.strftime('%Y-%m-%dT%H:%M'),
+            },
+            files={'image': _banner_file()},
+        )
+        self.assertFalse(f_bad_dates.is_valid())
+
+        f_ok = BannerForm(
+            data={
+                'position': Banner.POSITION_HERO,
+                'display_order': 1,
+                'cta_url': '/products/',
+                'is_active': True,
+            },
+            files={'image': _banner_file()},
+        )
+        self.assertTrue(f_ok.is_valid(), f_ok.errors)
+        banner = f_ok.save()
+
+        self.assertIn(banner, list(get_active_banners(position=Banner.POSITION_HERO, limit=5)))
+        self.assertIn(banner, list(get_active_hero_banners(limit=5)))
+
+        self.assertEqual(self.client.get(reverse('core:home')).status_code, 200)
+        self.assertEqual(self.client.get(reverse('core:showcase_products_api'), {'category_ids': 'bad'}).status_code, 400)
+        self.assertEqual(self.client.get(reverse('core:showcase_products_api'), {'category_ids': ''}).status_code, 200)
+        res_sc = self.client.get(
+            reverse('core:showcase_products_api'),
+            {'category_ids': str(self.cat.id), 'brand_id': str(self.brand.id)},
+        )
+        self.assertEqual(res_sc.status_code, 200)
+        self.assertEqual(len(res_sc.json()['products']), 1)
+
+    def test_admin_auth_and_dashboard_panels(self):
+        # Unauthenticated redirects to admin_login
+        res_unauth = self.client.get(reverse('core:admin_dashboard'))
+        self.assertEqual(res_unauth.status_code, 302)
+
+        self.assertEqual(self.client.get(reverse('core:admin_login')).status_code, 200)
+        res_forbidden = self.client.post(
+            reverse('core:admin_login'),
+            {'email': 'coreuser@example.com', 'password': 'UserPassword123!'},
+        )
+        self.assertEqual(res_forbidden.status_code, 403)
+
+        res_ok = self.client.post(
+            reverse('core:admin_login'),
+            {'email': 'coreadmin@example.com', 'password': 'AdminPassword123!'},
+        )
+        self.assertEqual(res_ok.status_code, 302)
+        # Already logged in redirects to dashboard
+        self.assertEqual(self.client.get(reverse('core:admin_login')).status_code, 302)
+
+        # Dashboard, Analytics, Revenue Report + XLSX export
+        self.assertEqual(
+            self.client.get(reverse('core:admin_dashboard'), {'period': 'month', 'date_from': '2026-01-01', 'date_to': '2026-12-31'}).status_code,
+            200,
+        )
+        self.assertEqual(
+            self.client.get(reverse('core:admin_analytics'), {'period': 'day', 'product_q': 'Akko', 'product_category': str(self.cat.id)}).status_code,
+            200,
+        )
+        self.assertEqual(
+            self.client.get(reverse('core:admin_revenue_report'), {'period': 'day', 'brand': [str(self.brand.id)]}).status_code,
+            200,
+        )
+        res_xlsx = self.client.get(reverse('core:admin_revenue_report'), {'export': 'xlsx'})
+        self.assertEqual(res_xlsx.status_code, 200)
+
+        # Logout AJAX & normal
+        self.assertEqual(
+            self.client.get(reverse('core:admin_logout'), HTTP_X_REQUESTED_WITH='XMLHttpRequest').status_code,
+            200,
+        )
+        self._login_admin_session()
+        self.assertEqual(self.client.get(reverse('core:admin_logout')).status_code, 302)
+
+    def test_admin_catalog_and_content_management(self):
+        self._login_admin_session()
+
+        # Products list, create, edit, update, delete, restore, attribute sections, quick create
+        self.assertEqual(
+            self.client.get(reverse('core:admin_products'), {'search': 'Akko', 'category_id': str(self.cat.id), 'status': 'active'}).status_code,
+            200,
+        )
+        self.assertEqual(self.client.get(reverse('core:admin_product_create'), {'category': str(self.cat.id)}).status_code, 200)
+        self.assertEqual(self.client.post(reverse('core:admin_product_create'), {}).status_code, 400)
+        self.assertEqual(
+            self.client.post(reverse('core:admin_product_create'), {
+                'name': 'Akko Mới',
+                'slug': 'akko-moi',
+                'price': '1500000',
+                'stock': 5,
+                'category': self.cat.id,
+            }).status_code,
+            302,
+        )
+        self.assertEqual(self.client.get(reverse('core:admin_product_edit', args=[self.product.id])).status_code, 200)
+        self.assertEqual(self.client.get(reverse('core:admin_product_update', args=[self.product.id])).status_code, 302)
+        self.assertEqual(self.client.post(reverse('core:admin_product_update', args=[self.product.id]), {}).status_code, 400)
+        self.assertEqual(
+            self.client.post(reverse('core:admin_product_update', args=[self.product.id]), {
+                'name': 'Akko 3098B Updated',
+                'slug': 'akko-3098b',
+                'price': '2000000',
+                'discount_price': '1700000',
+                'stock': 9,
+                'brand': self.brand.id,
+                'category': self.cat.id,
+            }).status_code,
+            302,
+        )
+        self.assertEqual(self.client.post(reverse('core:admin_product_delete', args=[self.product.id])).status_code, 302)
+        self.assertEqual(self.client.post(reverse('core:admin_product_restore', args=[self.product.id])).status_code, 302)
+        self.assertEqual(
+            self.client.get(reverse('core:admin_product_attribute_sections'), {'category_id': str(self.cat.id), 'product_id': str(self.product.id)}).status_code,
+            200,
+        )
+        self.assertEqual(self.client.post(reverse('core:admin_attribute_value_quick_create'), {}).status_code, 400)
+        self.assertEqual(
+            self.client.post(reverse('core:admin_attribute_value_quick_create'), {'group_id': self.group.id, 'value': 'Tactile'}).status_code,
+            200,
+        )
+
+        # Brands, Categories, Attribute Groups, Attribute Values
+        self.assertEqual(self.client.get(reverse('core:admin_brands'), {'q': 'Akko', 'edit_brand': self.brand.id}).status_code, 200)
+        self.assertEqual(self.client.post(reverse('core:admin_brand_create'), {'name': 'Keychron'}).status_code, 302)
+        kc = Brand.objects.get(name='Keychron')
+        self.assertEqual(self.client.post(reverse('core:admin_brand_update', args=[kc.id]), {'name': 'Keychron VN'}).status_code, 302)
+        self.assertEqual(self.client.post(reverse('core:admin_brand_delete', args=[self.brand.id])).status_code, 302)  # blocked (has products)
+        self.assertEqual(self.client.post(reverse('core:admin_brand_delete', args=[kc.id])).status_code, 302)
+
+        self.assertEqual(self.client.get(reverse('core:admin_categories'), {'edit_category': self.cat.id}).status_code, 200)
+        self.assertEqual(self.client.post(reverse('core:admin_category_create'), {'name': 'Kê tay', 'slug': 'ke-tay'}).status_code, 302)
+        kt = Category.objects.get(slug='ke-tay')
+        self.assertEqual(self.client.post(reverse('core:admin_category_update', args=[kt.id]), {'name': 'Kê tay gỗ', 'slug': 'ke-tay'}).status_code, 302)
+        self.assertEqual(self.client.post(reverse('core:admin_category_delete', args=[kt.id])).status_code, 302)
+
+        val2 = AttributeValue.objects.create(group=self.group, value='Clicky', slug='clicky')
+        ProductAttribute.objects.create(product=self.product, attribute_value=val2)
+
+        self.assertEqual(self.client.get(reverse('core:admin_attribute_groups'), {'q': 'Switch', 'edit_group': self.group.id}).status_code, 200)
+        self.assertEqual(self.client.post(reverse('core:admin_attribute_group_create'), {
+            'name': 'Keycap', 'slug': 'keycap', 'filter_type': 'checkbox', 'data_type': 'text', 'display_order': 2, 'is_active': True,
+        }).status_code, 302)
+        kc_grp = AttributeGroup.objects.get(slug='keycap')
+        self.assertEqual(self.client.post(reverse('core:admin_attribute_group_update', args=[kc_grp.id]), {
+            'name': 'Keycap Profile', 'slug': 'keycap', 'filter_type': 'checkbox', 'data_type': 'text', 'display_order': 2, 'is_active': True,
+        }).status_code, 302)
+
+        self.assertEqual(self.client.get(reverse('core:admin_attribute_values'), {'q': 'Clicky', 'group': str(self.group.id), 'edit_value': val2.id}).status_code, 200)
+        self.assertEqual(self.client.get(reverse('core:admin_attribute_value_products', args=[val2.id])).status_code, 200)
+        self.assertEqual(self.client.post(reverse('core:admin_attribute_value_remove_product', args=[val2.id, self.product.id])).status_code, 200)
+        self.assertEqual(self.client.post(reverse('core:admin_attribute_value_remove_product', args=[val2.id, self.product.id])).status_code, 404)
+        self.assertEqual(self.client.post(reverse('core:admin_attribute_value_delete', args=[val2.id])).status_code, 302)
+
+        self.assertEqual(self.client.post(reverse('core:admin_attribute_group_delete', args=[self.group.id])).status_code, 302)
+        self.assertEqual(self.client.post(reverse('core:admin_attribute_group_delete', args=[kc_grp.id])).status_code, 302)
+
+        # Banners content management
+        self.assertEqual(self.client.get(reverse('core:admin_content')).status_code, 200)
+        self.assertEqual(self.client.get(reverse('core:admin_banner_create')).status_code, 200)
+        self.assertEqual(
+            self.client.post(reverse('core:admin_banner_create'), {
+                'position': Banner.POSITION_HERO, 'display_order': 0, 'is_active': True, 'image': _banner_file(),
+            }).status_code,
+            302,
+        )
+        b_obj = Banner.objects.first()
+        self.assertEqual(self.client.get(reverse('core:admin_banner_edit', args=[b_obj.id])).status_code, 200)
+        self.assertEqual(
+            self.client.post(reverse('core:admin_banner_update', args=[b_obj.id]), {
+                'position': Banner.POSITION_HERO, 'display_order': 2, 'is_active': True,
+            }).status_code,
+            302,
+        )
+        self.assertEqual(self.client.post(reverse('core:admin_banner_toggle', args=[b_obj.id])).status_code, 302)
+        self.assertEqual(self.client.post(reverse('core:admin_banner_delete', args=[b_obj.id])).status_code, 302)
+
+    def test_admin_orders_users_customers_and_reviews(self):
+        self._login_admin_session()
+
+        # Orders
+        self.assertEqual(
+            self.client.get(reverse('core:admin_orders'), {'q': 'DHCORE', 'status': 'pending', 'payment': 'pending', 'date_from': '2026-01-01', 'date_to': '2026-12-31'}).status_code,
+            200,
+        )
+        self.assertEqual(self.client.get(reverse('core:admin_order_detail', args=[self.order.id])).status_code, 200)
+        self.assertEqual(self.client.post(reverse('core:admin_order_update_status', args=[self.order.id]), {'status': 'completed'}).status_code, 302)  # invalid from pending
+        with patch('orders.email._send_in_background'):
+            self.assertEqual(self.client.post(reverse('core:admin_order_update_status', args=[self.order.id]), {'status': 'cancelled'}).status_code, 302)
+        self.assertEqual(self.client.post(reverse('core:admin_order_update_payment', args=[self.order.id]), {'payment_status': 'paid'}).status_code, 302)
+
+        # Users & Customers
+        self.assertEqual(self.client.get(reverse('core:admin_users'), {'q': 'Core', 'status': 'active'}).status_code, 200)
+        self.assertEqual(self.client.get(reverse('core:admin_user_detail', args=[self.customer_user.id])).status_code, 200)
+        self.assertEqual(self.client.post(reverse('core:admin_user_toggle_status', args=[self.customer_user.id])).status_code, 302)
+        self.assertEqual(self.client.post(reverse('core:admin_user_update', args=[self.customer_user.id]), {'name': ''}).status_code, 400)
+        self.assertEqual(self.client.post(reverse('core:admin_user_update', args=[self.customer_user.id]), {'name': 'Core User 2', 'phone': '0905556666'}).status_code, 200)
+        self.assertEqual(self.client.post(reverse('core:admin_user_change_password', args=[self.customer_user.id]), {'new_password': 'short', 'confirm_password': 'short'}).status_code, 400)
+        self.assertEqual(self.client.post(reverse('core:admin_user_change_password', args=[self.customer_user.id]), {'new_password': 'ValidNewPass123!', 'confirm_password': 'ValidNewPass123!'}).status_code, 200)
+
+        self.assertEqual(self.client.get(reverse('core:admin_customers'), {'search': 'Core', 'type': 'registered', 'sort': 'order_count'}).status_code, 200)
+        self.assertEqual(self.client.get(reverse('core:admin_customer_detail', args=[self.cust.id])).status_code, 200)
+
+        # Reviews
+        self.assertEqual(self.client.get(reverse('core:admin_reviews'), {'q': 'Akko', 'rating': '5', 'visibility': 'visible'}).status_code, 200)
+        self.assertEqual(self.client.get(reverse('core:admin_review_detail', args=[self.review.id])).status_code, 200)
+        self.assertEqual(
+            self.client.post(reverse('core:admin_review_toggle', args=[self.review.id]), HTTP_X_REQUESTED_WITH='XMLHttpRequest').status_code,
+            200,
+        )
+        self.assertEqual(self.client.post(reverse('core:admin_review_toggle', args=[self.review.id])).status_code, 302)
+        self.assertEqual(self.client.post(reverse('core:admin_review_bulk'), {'bulk_action': 'hide', 'review_ids': [str(self.review.id)]}).status_code, 302)
+        self.assertEqual(self.client.post(reverse('core:admin_review_bulk'), {'bulk_action': 'show', 'review_ids': [str(self.review.id)]}).status_code, 302)

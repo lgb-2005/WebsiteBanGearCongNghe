@@ -904,3 +904,146 @@ class ModelTrainingAndCalibrationTests(TestCase):
                 pred_removed["purchase_probability"],
             )
 
+
+class RevenueAndDashboardServicesTests(TestCase):
+    def setUp(self):
+        from decimal import Decimal
+        from accounts.models import User
+        from orders.models import Customer, Order, OrderItem
+        from products.models import Brand, Category, Product
+
+        self.user = User.objects.create_user(
+            email='rev@example.com',
+            password='pw',
+            name='Rev User',
+        )
+        self.cat = Category.objects.create(name='Màn hình', slug='man-hinh')
+        self.brand = Brand.objects.create(name='LG')
+        self.product = Product.objects.create(
+            name='LG UltraGear',
+            slug='lg-ultragear',
+            category=self.cat,
+            brand=self.brand,
+            price=Decimal('5000000'),
+            stock=4,
+        )
+        self.customer = Customer.objects.create(user=self.user, full_name='Rev User', email='rev@example.com')
+        self.completed_order = Order.objects.create(
+            order_code='DHREVCOMP1',
+            customer=self.customer,
+            receiver_name='Rev User',
+            receiver_phone='0900000000',
+            shipping_address='HCM',
+            total_price=Decimal('10000000'),
+            payment_method='vnpay',
+            status='completed',
+        )
+        OrderItem.objects.create(
+            order=self.completed_order,
+            product=self.product,
+            quantity=2,
+            price=Decimal('5000000'),
+        )
+        self.cancelled_order = Order.objects.create(
+            order_code='DHREVCANC1',
+            customer=self.customer,
+            receiver_name='Rev User',
+            receiver_phone='0900000000',
+            shipping_address='HCM',
+            total_price=Decimal('5000000'),
+            payment_method='cod',
+            status='cancelled',
+        )
+        OrderItem.objects.create(
+            order=self.cancelled_order,
+            product=self.product,
+            quantity=1,
+            price=Decimal('5000000'),
+        )
+
+    def test_revenue_service_reports_and_export(self):
+        from datetime import timedelta
+        from decimal import Decimal
+        from django.test import RequestFactory
+        from django.utils import timezone
+        from analytics.revenue_service import (
+            RevenueFilters,
+            export_revenue_xlsx,
+            get_revenue_breakdown,
+            get_revenue_details,
+            get_revenue_report,
+        )
+
+        today = timezone.now().date()
+        for period in ('day', 'month', 'quarter', 'year', 'invalid'):
+            f = RevenueFilters(
+                period=period,
+                brand_ids=[self.brand.id],
+                category_ids=[self.cat.id],
+                payment_methods=['vnpay', 'cod'],
+            )
+            rep = get_revenue_report(f, page=1, per_page=10)
+            self.assertEqual(rep['kpi']['revenue'], Decimal('10000000'))
+            self.assertEqual(rep['cancel']['cancelled_orders'], 1)
+
+        f_custom = RevenueFilters(
+            period='day',
+            date_from=today - timedelta(days=2),
+            date_to=today,
+            top_limit=5,
+        )
+        self.assertEqual(get_revenue_breakdown(f_custom, 'invalid'), [])
+        self.assertTrue(len(get_revenue_details(f_custom)) >= 1)
+
+        req = RequestFactory().get('/')
+        req.user = self.user
+        xlsx_bytes = export_revenue_xlsx(f_custom, request=req)
+        self.assertTrue(xlsx_bytes.startswith(b'PK'))
+
+    def test_dashboard_and_tracking_services(self):
+        from datetime import timedelta
+        from django.test import RequestFactory
+        from django.utils import timezone
+        from analytics.dashboard import (
+            get_conversion_rate,
+            get_event_distribution,
+            get_revenue_stats,
+            get_store_operations_stats,
+            get_summary_stats,
+            get_top_cart_products,
+            get_top_selling_products,
+            get_top_viewed_products,
+            get_visit_stats,
+        )
+        from analytics.services import get_or_create_analytics_session, track_event
+
+        factory = RequestFactory()
+        req = factory.get('/', HTTP_USER_AGENT='Mozilla/5.0 (iPhone; CPU iPhone OS)')
+        req.session = {}
+        req.user = self.user
+
+        sess = get_or_create_analytics_session(req)
+        self.assertEqual(sess.device_type, 'mobile')
+        self.assertEqual(str(get_or_create_analytics_session(req).id), str(sess.id))
+
+        track_event(req, 'view_product', product=self.product)
+        track_event(req, 'add_to_cart', product=self.product, event_value=5000000)
+        track_event(req, 'checkout', event_value=5000000)
+
+        today = timezone.now().date()
+        d_from = today - timedelta(days=7)
+        for p in ('day', 'month', 'quarter', 'year'):
+            self.assertTrue(len(get_revenue_stats(period=p, n=5)) >= 1)
+            self.assertTrue(len(get_visit_stats(period=p, n=5)) >= 1)
+
+        self.assertEqual(len(get_top_selling_products(limit=5, date_from=d_from, date_to=today)), 1)
+        self.assertEqual(len(get_top_viewed_products(limit=5, date_from=d_from, date_to=today)), 1)
+        self.assertEqual(len(get_top_cart_products(limit=5, date_from=d_from, date_to=today)), 1)
+        self.assertGreater(get_conversion_rate(date_from=d_from, date_to=today)['rate'], 0)
+        self.assertTrue(len(get_event_distribution(date_from=d_from, date_to=today)['labels']) >= 1)
+        ops = get_store_operations_stats(period='day', date_from=d_from, date_to=today, top_limit=5)
+        self.assertEqual(ops['order_status']['completed'], 1)
+        summary = get_summary_stats()
+        self.assertGreaterEqual(summary['orders_completed'], 1)
+
+
