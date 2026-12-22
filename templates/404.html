@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0">
+
+    <title>404 - Không tìm thấy trang | TechGear</title>
+
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            min-height: 100vh;
+            min-height: 100dvh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 24px;
+            background: #f6f7f9;
+            font-family: Arial, sans-serif;
+            color: #222;
+        }
+
+        .error-container {
+            width: 100%;
+            max-width: 600px;
+            text-align: center;
+        }
+
+        .brand {
+            display: inline-block;
+            margin-bottom: 32px;
+            color: #e30019;
+            text-decoration: none;
+            font-size: 28px;
+            font-weight: 900;
+            letter-spacing: -1px;
+        }
+
+        .error-code {
+            font-size: clamp(110px, 22vw, 190px);
+            font-weight: 900;
+            line-height: 1;
+            color: #e30019;
+            letter-spacing: -6px;
+        }
+
+        .error-title {
+            margin-top: 24px;
+            font-size: clamp(24px, 5vw, 32px);
+            font-weight: 700;
+        }
+
+        .error-description {
+            max-width: 440px;
+            margin: 16px auto 32px;
+            color: #60646c;
+            font-size: 16px;
+            line-height: 1.7;
+        }
+
+        .error-actions {
+            display: flex;
+            justify-content: center;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+
+        .error-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 48px;
+            padding: 12px 28px;
+            border-radius: 8px;
+            border: 1px solid transparent;
+            font-family: inherit;
+            font-size: 15px;
+            font-weight: 600;
+            text-decoration: none;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+
+        .btn-home {
+            background: #e30019;
+            color: white;
+        }
+
+        .btn-home:hover {
+            background: #be0015;
+        }
+
+        .btn-back {
+            background: white;
+            border-color: #d5d8de;
+            color: #333;
+        }
+
+        .btn-back:hover {
+            background: #eceef1;
+        }
+
+        @media (max-width: 480px) {
+            .error-actions {
+                flex-direction: column;
+            }
+
+            .error-btn {
+                width: 100%;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+    <main class="error-container">
+
+        <a href="/" class="brand">
+            TECHGEAR
+        </a>
+
+        <div class="error-code" aria-hidden="true">
+            404
+        </div>
+
+        <h1 class="error-title">
+            Không tìm thấy trang
+        </h1>
+
+        <p class="error-description">
+            Trang bạn đang tìm kiếm có thể đã bị xóa,
+            thay đổi địa chỉ hoặc không còn tồn tại.
+        </p>
+
+        <div class="error-actions">
+
+            <a href="/" class="error-btn btn-home">
+                Về trang chủ
+            </a>
+
+            <button
+                type="button"
+                class="error-btn btn-back"
+                onclick="history.length > 1
+                    ? history.back()
+                    : location.assign('/')">
+                Quay lại
+            </button>
+
+        </div>
+
+    </main>
+
+</body>
+</html>

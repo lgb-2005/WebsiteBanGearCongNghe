@@ -9,6 +9,10 @@ db.sqlite3
 media/
 staticfiles/
 del/*.md
+.coverage
+.coveragerc
+
+eval/
 
 # Dataset & ML pipeline heavy artifacts
 dataset_example_trainModel/*.csv

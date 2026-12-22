@@ -43,7 +43,7 @@
     <div class="admin-ml-intent-header">
         <div>
             <span class="admin-analytics-insights-eyebrow">AI ML MODULE &bull; REAL-TIME INFERENCE (&lt; 5 MS)</span>
-            <h3>Dự đoán Ý định Mua hàng Khách hàng (ML Purchase Intent &amp; Chatbot Sessions)</h3>
+            <h3>Dự đoán Ý định Mua hàng Khách hàng</h3>
             <p>Chấm điểm xác suất mua hàng theo hành vi phiên thực tế và tự động điều chỉnh chiến lược tư vấn của Chatbot AI.</p>
         </div>
         <div class="admin-ml-meta-badges">
@@ -169,8 +169,8 @@
     <div class="admin-ml-api-box" id="mlApiInspectorPanel" hidden>
         <div class="admin-ml-api-box-header">
             <div>
-                <h4><i class="bi bi-lightning-charge-fill"></i> Chi tiết Phiên &amp; Tra cứu Trực tiếp qua REST API (<code>GET /chatbot/api/purchase-intent/</code>)</h4>
-                <p>Chấm điểm tức thì từ Model ML đã hiệu chỉnh xác suất — Không gọi qua LLM Gemini, tiết kiệm 100% Quota API.</p>
+                <h4><i class="bi bi-lightning-charge-fill"></i> Chi tiết Phiên &amp; Tra cứu Trực tiếp qua REST API</h4>
+                <p>Chấm điểm tức thì từ Model</p>
             </div>
             <button type="button" id="mlCloseApiPanelBtn" class="admin-ml-api-close-btn" title="Thu gọn khung tra cứu">
                 <i class="bi bi-x-lg"></i> Thu gọn
@@ -1024,7 +1024,7 @@
             if (resp.ok) {
                 const data = await resp.json();
                 if (data && data.available) {
-                    renderApiLookupResult(data, 'REST API /chatbot/api/purchase-intent/');
+                    renderApiLookupResult(data, 'REST API');
                     return;
                 }
             }

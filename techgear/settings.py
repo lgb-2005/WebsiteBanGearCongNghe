@@ -35,7 +35,7 @@ def _env_hosts(name):
     return [host.strip() for host in os.environ.get(name, '').split(',') if host.strip()]
 
 
-DEBUG = _env_bool('DJANGO_DEBUG', default=True)
+DEBUG = _env_bool('DJANGO_DEBUG', default=False)
 SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', '').strip()
 if not SECRET_KEY:
     if not DEBUG:
@@ -73,6 +73,7 @@ INSTALLED_APPS = [
     'analytics',
     'chatbot',
     'anymail',
+    'storages',
 ]
 
 CKEDITOR_AVAILABLE = importlib.util.find_spec('django_ckeditor_5') is not None
@@ -170,14 +171,53 @@ USE_TZ = False
 STATIC_URL = '/static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
 STATICFILES_DIRS = [BASE_DIR / 'static']
+# ==================================================
+# FILE STORAGE
+# ==================================================
+
+USE_R2 = _env_bool("USE_R2", default=False)
+
 STORAGES = {
     "default": {
         "BACKEND": "django.core.files.storage.FileSystemStorage",
     },
     "staticfiles": {
-        "BACKEND": "whitenoise.storage.CompressedStaticFilesStorage",
+        "BACKEND": (
+            "whitenoise.storage.CompressedStaticFilesStorage"
+        ),
     },
 }
+
+if USE_R2:
+    R2_CUSTOM_DOMAIN = os.environ.get(
+        "R2_CUSTOM_DOMAIN", ""
+    ).strip()
+
+    R2_OPTIONS = {
+        "access_key": os.environ["R2_ACCESS_KEY_ID"],
+        "secret_key": os.environ["R2_SECRET_ACCESS_KEY"],
+        "bucket_name": os.environ["R2_BUCKET_NAME"],
+        "endpoint_url": os.environ["R2_ENDPOINT_URL"],
+        "region_name": "auto",
+        "signature_version": "s3v4",
+        "default_acl": None,
+        "file_overwrite": False,
+        "querystring_auth": True,
+        "querystring_expire": 3600,
+    }
+
+    if R2_CUSTOM_DOMAIN:
+        R2_OPTIONS.update({
+            "custom_domain": R2_CUSTOM_DOMAIN,
+            "querystring_auth": False,
+        })
+
+        MEDIA_URL = f"https://{R2_CUSTOM_DOMAIN}/"
+
+    STORAGES["default"] = {
+        "BACKEND": "storages.backends.s3.S3Storage",
+        "OPTIONS": R2_OPTIONS,
+    }
 
 CKEDITOR_5_UPLOAD_FILE_TYPES = ['jpeg', 'jpg', 'png', 'webp', 'gif']
 CKEDITOR_5_FILE_STORAGE = 'django.core.files.storage.FileSystemStorage'

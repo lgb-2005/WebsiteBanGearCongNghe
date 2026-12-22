@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="{% static 'core/css/admin-dashboard.css' %}">
 {% block admin_extra_css %}{% endblock %}
 {% endblock %}
-
+{% block chatbot_widget %}{% endblock %}
 {% block site_header %}
 <header class="admin-header-bar">
     <div class="container-fluid admin-header-shell">
@@ -47,10 +47,6 @@
             </div>
 
             <nav class="admin-nav-menu">
-                <a href="{% url 'core:admin_chatbot_conversations' %}" class="admin-nav-item{% if active_panel == 'chatbot' %} active{% endif %}">
-                    <i class="bi bi-chat-dots"></i>
-                    <span>Hội thoại Chatbot</span>
-                </a>
                 <a href="{% url 'core:admin_dashboard' %}" class="admin-nav-item{% if active_panel == 'overview' %} active{% endif %}">
                     <i class="bi bi-grid-1x2"></i>
                     <span>Tổng quan</span>
@@ -98,6 +94,10 @@
                 <a href="{% url 'core:admin_customers' %}" class="admin-nav-item{% if active_panel == 'customers' %} active{% endif %}">
                     <i class="bi bi-people"></i>
                     <span>Khách hàng</span>
+                </a>
+                <a href="{% url 'core:admin_chatbot_conversations' %}" class="admin-nav-item{% if active_panel == 'chatbot' %} active{% endif %}">
+                    <i class="bi bi-chat-dots"></i>
+                    <span>Hội thoại Chatbot</span>
                 </a>
                 <a href="{% url 'core:admin_content' %}" class="admin-nav-item{% if active_panel == 'content' %} active{% endif %}">
                     <i class="bi bi-window-stack"></i>
