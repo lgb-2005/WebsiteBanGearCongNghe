@@ -1,0 +1,34 @@
+[run]
+source =
+    accounts
+    analytics
+    cart
+    chatbot
+    core
+    orders
+    products
+    techgear
+omit =
+    */migrations/*
+    */tests.py
+    */tests/*
+    */test_*.py
+    */management/commands/import_products.py
+    */management/commands/enrich_products.py
+    */management/commands/seed_demo_data.py
+    */management/commands/regenerate_simulation_data.py
+    */management/commands/seed_attributes.py
+    */management/commands/chatbot_eval.py
+    */management/commands/chatbot_check_aliases.py
+    */management/commands/chatbot_export_logs.py
+    */management/commands/train_purchase_model.py
+    techgear/asgi.py
+    techgear/wsgi.py
+    techgear/test_settings.py
+    manage.py
+
+[report]
+exclude_lines =
+    pragma: no cover
+    if __name__ == .__main__.:
+    raise NotImplementedError

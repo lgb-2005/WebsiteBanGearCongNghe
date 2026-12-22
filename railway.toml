@@ -1,0 +1,9 @@
+[build]
+builder = "RAILPACK"
+buildCommand = "python manage.py collectstatic --noinput"
+
+[deploy]
+preDeployCommand = ["python manage.py migrate --noinput"]
+startCommand = "gunicorn techgear.wsgi:application --bind 0.0.0.0:$PORT --access-logfile - --error-logfile -"
+healthcheckPath = "/healthz/"
+healthcheckTimeout = 120
