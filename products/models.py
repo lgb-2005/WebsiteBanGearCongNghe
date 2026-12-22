@@ -7,6 +7,7 @@ from django.utils.text import slugify as django_slugify
 from django.db.models import Q
 from core.models import BaseModel
 from accounts.models import User
+from .search import normalize_search_text
 
 
 def vn_slugify(value):
@@ -156,6 +157,7 @@ class Product(BaseModel):
     is_active = models.BooleanField(
         default=True
     )
+    search_text = models.TextField(blank=True, default='')
 
     deleted_at = models.DateTimeField(
         null=True,
@@ -164,9 +166,36 @@ class Product(BaseModel):
 
     objects = ProductManager()
 
+    _SEARCH_TEXT_FIELDS = frozenset({
+        'name',
+        'brand',
+        'brand_id',
+        'category',
+        'category_id',
+        'product_code',
+    })
+
+    def build_search_text(self):
+        parts = [
+            self.name,
+            self.brand.name if self.brand_id and self.brand else '',
+            self.category.name if self.category_id and self.category else '',
+            self.product_code,
+        ]
+        return normalize_search_text(' '.join(part for part in parts if part))
+
     def save(self, *args, **kwargs):
         if not self.product_code:
             self.product_code = generate_product_code()
+
+        update_fields = kwargs.get('update_fields')
+        if update_fields is None:
+            self.search_text = self.build_search_text()
+        elif set(update_fields) & self._SEARCH_TEXT_FIELDS:
+            self.search_text = self.build_search_text()
+            if 'search_text' not in update_fields:
+                kwargs['update_fields'] = [*update_fields, 'search_text']
+
         super().save(*args, **kwargs)
 
     def __str__(self):

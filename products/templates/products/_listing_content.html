@@ -138,6 +138,9 @@
                             <i class="bi bi-chevron-down"></i>
                         </button>
                         <div class="filterbar-dropdown-menu dropdown-menu filterbar-sort-menu">
+                            {% if search_query %}
+                                <button class="filterbar-dropdown-item dropdown-item" data-sort="relevance">Liên quan nhất</button>
+                            {% endif %}
                             <button class="filterbar-dropdown-item dropdown-item" data-sort="name-asc">Tên từ A-Z</button>
                             <button class="filterbar-dropdown-item dropdown-item" data-sort="name-desc">Tên từ Z-A</button>
                             <button class="filterbar-dropdown-item dropdown-item" data-sort="price-asc">Giá tăng dần</button>

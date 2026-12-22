@@ -13,6 +13,7 @@ from django.db.models.functions import Coalesce
 from django.core.paginator import Paginator
 from .forms import BrandForm, ProductAdminForm, ProductReviewForm
 from .models import AttributeGroup, AttributeValue, Brand, Category, Product, Favorite, ProductReview
+from .search import apply_product_search
 from .serializers import ProductSerializer
 
 # Create your views here.
@@ -188,6 +189,7 @@ def _serialize_listing_product(product):
 
 def _get_sort_label(sort_param):
     return {
+        'relevance': 'Liên quan nhất',
         'featured': 'Nổi bật',
         'name-asc': 'Tên từ A-Z',
         'name-desc': 'Tên từ Z-A',
@@ -207,6 +209,11 @@ def _apply_price_filters(queryset, price_min, price_max):
 
 
 def _apply_listing_sorting(queryset, sort_param):
+    if sort_param == 'relevance':
+        if 'relevance_score' in queryset.query.annotations:
+            return queryset.order_by('-relevance_score', '-view_count', 'name')
+        return queryset.order_by('name')
+
     if sort_param == 'featured':
         return queryset.order_by('-effective_price', '-created_at')
 
@@ -226,27 +233,7 @@ def _apply_listing_sorting(queryset, sort_param):
 
 
 def _apply_search_query(queryset, search_query):
-    normalized_query = ' '.join((search_query or '').split())
-
-    if not normalized_query:
-        return queryset.none()
-
-    tokens = [token for token in normalized_query.split(' ') if token]
-
-    search_filters = (
-        Q(name__icontains=normalized_query)
-        | Q(brand__name__icontains=normalized_query)
-        | Q(product_code__icontains=normalized_query)
-    )
-
-    for token in tokens:
-        search_filters |= (
-            Q(name__icontains=token)
-            | Q(brand__name__icontains=token)
-            | Q(product_code__icontains=token)
-        )
-
-    return queryset.filter(search_filters).distinct()
+    return apply_product_search(queryset, search_query, use_search_text=True)
 
 
 def _build_filter_group_options(filter_groups, attribute_filters):
@@ -430,7 +417,7 @@ def search_products(request):
     search_query = (request.GET.get('q') or '').strip()
     price_min = request.GET.get('price_min')
     price_max = request.GET.get('price_max')
-    sort_param = request.GET.get('sort', 'name-asc')
+    sort_param = request.GET.get('sort', 'relevance')
     sort_label = _get_sort_label(sort_param)
 
     base_queryset = (
@@ -448,10 +435,7 @@ def search_products(request):
     brand_options = []
 
     if search_query:
-        print(search_query)
         search_queryset = _apply_search_query(base_queryset, search_query)
-        print(search_queryset.query)
-        print(search_queryset.count())
         search_queryset = _apply_price_filters(search_queryset, price_min, price_max)
 
         filter_groups = _get_search_filter_groups(search_queryset, {})
@@ -459,9 +443,8 @@ def search_products(request):
             request.GET,
             allowed_group_slugs=[group.slug for group in filter_groups],
         )
-        print(attribute_filters)
 
-        products_queryset = search_queryset.filter_by_attributes(**attribute_filters)
+        products_queryset = search_queryset.filter_by_attributes(**attribute_filters).distinct()
         filter_groups = _get_search_filter_groups(products_queryset, attribute_filters)
 
         selected_brands = _parse_brand_param(request)
