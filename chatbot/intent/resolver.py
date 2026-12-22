@@ -258,6 +258,26 @@ def parse_price(text):
     return None, None
 
 
+_EXCLUSIVE_MAX_PREFIXES = ('duoi', 'it hon', 're hon', 'nho hon')
+
+
+def is_price_max_exclusive(text):
+    """True khi cận trên là "dưới X" (không gồm X); "tối đa/không quá X" thì gồm X."""
+    normalized_text = _strip_leading_question_prefix(normalize(text))
+    if not normalized_text:
+        return False
+    normalized_text = _normalize_shorthand_prices(normalized_text)
+    if _RANGE_RE.search(normalized_text):
+        return False
+    max_match = _MAX_RE.search(normalized_text)
+    if not max_match:
+        return False
+    matched = max_match.group(0)
+    return matched.startswith(_EXCLUSIVE_MAX_PREFIXES) or (
+        matched.startswith('<') and not matched.startswith('<=')
+    )
+
+
 # --- Resolve alias ------------------------------------------------------------
 
 def _match_category(normalized_text):
@@ -500,6 +520,8 @@ def resolve_aliases(text):
         'price_max': price_max,
         'matched': sorted(attribute_matches.keys()),
     }
+    if price_min is None and price_max is not None and is_price_max_exclusive(text):
+        result['price_max_exclusive'] = True
     return result
 
 

@@ -111,6 +111,11 @@ def _format_aliases(resolved):
     if price_min is not None or price_max is not None:
         if price_min is not None and price_max is not None:
             lines.append(f'- Khoảng giá: {_format_price(price_min)} - {_format_price(price_max)}')
+        elif price_max is not None and resolved.get('price_max_exclusive'):
+            lines.append(
+                f'- Giá thấp hơn {_format_price(price_max)} (không gồm mức này; '
+                'gọi search_products với price_max_exclusive=true)'
+            )
         elif price_max is not None:
             lines.append(f'- Giá tối đa: {_format_price(price_max)}')
         else:

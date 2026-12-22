@@ -60,6 +60,10 @@ TOOL_SCHEMAS = [
                     'type': 'number',
                     'description': 'Giá cao nhất tính theo VND.',
                 },
+                'price_max_exclusive': {
+                    'type': 'boolean',
+                    'description': 'Nếu true thì chỉ lấy giá thấp hơn price_max (khách nói "dưới X"); mặc định gồm cả price_max.',
+                },
                 'attributes': {
                     'type': 'object',
                     'description': 'Map {group_slug: [value_slug,...]}. Chỉ dùng slug có thật trong DB.',

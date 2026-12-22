@@ -219,6 +219,8 @@ class ChatEngine:
             args['price_min'] = resolved_aliases['price_min']
         if resolved_aliases.get('price_max') is not None:
             args['price_max'] = resolved_aliases['price_max']
+            if resolved_aliases.get('price_max_exclusive'):
+                args['price_max_exclusive'] = True
         if resolved_aliases.get('attributes'):
             args['attributes'] = resolved_aliases['attributes']
         if resolved_aliases.get('sort_by'):

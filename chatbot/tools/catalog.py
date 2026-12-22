@@ -375,6 +375,7 @@ def _search_cache_key(payload):
         'brand_names': tuple(sorted(_normalize_brand_names(payload.get('brand_name')))),
         'price_min': str(payload.get('price_min') or ''),
         'price_max': str(payload.get('price_max') or ''),
+        'price_max_exclusive': bool(payload.get('price_max_exclusive')),
         'attributes': tuple(
             sorted((group, tuple(sorted(values))) for group, values in (payload.get('attributes') or {}).items())
         ),
@@ -384,7 +385,7 @@ def _search_cache_key(payload):
     }
     encoded = json.dumps(normalized, sort_keys=True, ensure_ascii=False, default=str)
     digest = hashlib.md5(encoded.encode('utf-8')).hexdigest()
-    return f'chatbot:tool:search:v1:{digest}'
+    return f'chatbot:tool:search:v2:{digest}'
 
 
 def search_products(
@@ -398,6 +399,7 @@ def search_products(
     sort_by='relevance',
     limit=5,
     ctx=None,
+    price_max_exclusive=False,
 ):
     limit = max(1, min(int(limit or 5), settings.CHATBOT_MAX_SEARCH_LIMIT))
     price_min = _parse_decimal(price_min)
@@ -414,6 +416,7 @@ def search_products(
         'brand_name': brand_names,
         'price_min': price_min,
         'price_max': price_max,
+        'price_max_exclusive': bool(price_max_exclusive),
         'attributes': validated_attributes,
         'in_stock': in_stock,
         'sort_by': sort_by,
@@ -451,7 +454,10 @@ def search_products(
     if price_min is not None:
         queryset = queryset.filter(effective_price__gte=price_min)
     if price_max is not None:
-        queryset = queryset.filter(effective_price__lte=price_max)
+        if price_max_exclusive:
+            queryset = queryset.filter(effective_price__lt=price_max)
+        else:
+            queryset = queryset.filter(effective_price__lte=price_max)
 
     if in_stock:
         queryset = queryset.filter(stock__gt=0)

@@ -1,10 +1,15 @@
 ﻿from decimal import Decimal
+from django.core.exceptions import ValidationError
+from django.core.validators import validate_email
 from django.db import transaction
+from django.db.models import F
 import random
+import re
 import string
 from datetime import datetime
 
 from cart.models import CartItem
+from products.models import Product
 from .models import Customer, Order, OrderItem
 
 
@@ -16,6 +21,8 @@ def validate_checkout_data(data, is_guest=False):
         'province_code': 'Vui lòng chọn tỉnh/thành',
         'ward_code': 'Vui lòng chọn phường/xã',
         'street_address': 'Vui lòng nhập địa chỉ',
+        'province_name': 'Vui lòng chọn tỉnh/thành',
+        'ward_name': 'Vui lòng chọn phường/xã',
     }
 
     if is_guest:
@@ -23,11 +30,21 @@ def validate_checkout_data(data, is_guest=False):
 
     for field, message in required_fields.items():
 
-        if not data.get(field):
+        if not (data.get(field) or '').strip():
             return {
                 'success': False,
                 'message': message
             }
+
+    if not re.fullmatch(r'0\d{9,10}', _normalize_phone(data.get('phone'))):
+        return {'success': False, 'message': 'Số điện thoại không hợp lệ'}
+
+    email = (data.get('email') or '').strip()
+    if email:
+        try:
+            validate_email(email)
+        except ValidationError:
+            return {'success': False, 'message': 'Email không hợp lệ'}
 
     return {
         'success': True
@@ -424,13 +441,18 @@ def create_order_from_checkout(request):
     }
 
 
+@transaction.atomic
 def delete_pending_vnpay_order(order_id):
     try:
-        order = Order.objects.get(
+        order = Order.objects.select_for_update().get(
             pk=order_id,
             payment_method='vnpay',
             payment_status='pending',
         )
+        for item in order.items.select_related('product'):
+            Product.objects.filter(pk=item.product_id).update(
+                stock=F('stock') + item.quantity
+            )
         order.items.all().delete()
         order.delete()
     except Order.DoesNotExist:
