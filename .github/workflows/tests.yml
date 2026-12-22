@@ -1,4 +1,4 @@
-name: TechGear CI
+name: TechGear CI/CD
 
 on:
   push:
@@ -52,3 +52,51 @@ jobs:
       - name: Thông báo lỗi CI
         if: failure()
         run: echo "::error::CI thất bại. Xem bước báo lỗi và báo cáo test-reports."
+
+  deploy:
+    name: Railway production
+    needs: test
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    concurrency:
+      group: railway-production
+      cancel-in-progress: false
+    env:
+      WEB_HOST: websitebangearcongnghe-production.up.railway.app
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Cài Railway CLI
+        run: npm install --global @railway/cli@5.91.2
+      - name: Triển khai commit đã kiểm thử lên Railway
+        shell: bash
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${RAILWAY_TOKEN:-}" ]]; then
+            echo "::error::Thiếu GitHub Actions secret RAILWAY_TOKEN cho production."
+            exit 1
+          fi
+          # Không triển khai lại commit cũ khi chạy lại một workflow trước đó.
+          head_sha=$(git ls-remote --exit-code origin refs/heads/main | cut -f1)
+          if [[ "$head_sha" != "$GITHUB_SHA" ]]; then
+            echo "::error::main đã thay đổi. Hãy dùng lần chạy của commit mới nhất."
+            exit 1
+          fi
+          target=(--project 67c54b2f-0508-408a-a176-a3671902c572 --environment production)
+          # Chỉ chọn dịch vụ sở hữu tên miền web, tránh triển khai nhầm sang MySQL.
+          service=$(railway status "${target[@]}" --json | jq -er --arg host "$WEB_HOST" '
+            [.environments.edges[].node.serviceInstances.edges[].node
+             | select(any(.domains.serviceDomains[]?; .domain == $host))
+             | .serviceId | select(type == "string" and length > 0)]
+            | if length == 1 then .[0] else error("Không xác định được duy nhất một dịch vụ web") end')
+          railway up "${target[@]}" --service "$service" --ci --message "GitHub Actions $GITHUB_SHA"
+      - name: Kiểm tra website sau triển khai
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --max-time 10 --retry 5 --retry-delay 5 \
+            --retry-all-errors "https://$WEB_HOST/healthz/" | jq -e '.status == "ok"'
