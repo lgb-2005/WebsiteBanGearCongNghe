@@ -1,6 +1,7 @@
 {% extends 'base.html' %}
 {% load static %}
 {% load product_extras %}
+{% load core_filters %}
 
 {% block title %}{{ product.name }} - TechGear{% endblock %}
 
@@ -172,7 +173,7 @@
 
                 {% if product.description|strip_html %}
                 <div class="product-description">
-                    {{ product.description|safe }}
+                    {{ product.description|resolve_media_urls|safe }}
                 </div>
                 {% else %}
                 <div class="product-detail-empty-state">
